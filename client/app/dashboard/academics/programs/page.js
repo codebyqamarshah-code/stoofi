@@ -27,6 +27,36 @@ import {
   CreditCard
 } from 'lucide-react';
 import academicApi from '@/lib/academicApi';
+import {
+  AFFILIATION_ORGANIZATION_TYPES,
+  AFFILIATION_AUTHORIZATION_STATUSES,
+  ACTIVE_AFFILIATION_STATUSES,
+  buildAffiliationPayload
+} from '@/lib/academicUtils';
+
+function ModalErrorAlert({ message }) {
+  if (!message) return null;
+  return (
+    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+      <AlertTriangle className="h-4 w-4 shrink-0" />
+      <span>{message}</span>
+    </div>
+  );
+}
+
+function getAffiliationStatusBadgeClass(status) {
+  switch (status) {
+    case 'Approved':
+      return 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+    case 'Affiliated':
+      return 'bg-blue-50 text-[#084A86] border border-blue-200';
+    case 'Suspended':
+    case 'Expired':
+      return 'bg-rose-50 text-rose-700 border border-rose-200';
+    default:
+      return 'bg-amber-50 text-amber-700 border border-amber-200';
+  }
+}
 
 function AcademicProgramsPage() {
   const [activeTab, setActiveTab] = useState('offerings');
@@ -50,6 +80,7 @@ function AcademicProgramsPage() {
   // Modals state
   const [modalType, setModalType] = useState(null); // 'offering' | 'program' | 'category' | 'affiliation' | 'batch'
   const [editingItem, setEditingItem] = useState(null);
+  const [modalError, setModalError] = useState('');
 
   // Quick modals for Offering
   const [quickAffModalOpen, setQuickAffModalOpen] = useState(false);
@@ -191,6 +222,7 @@ function AcademicProgramsPage() {
   // ── Modals Handlers ────────────────────────────────────────────────────────
   const openOfferingModal = (item = null) => {
     try {
+      setModalError('');
       if (item) {
         setEditingItem(item);
         const progId = item.programId?._id ? String(item.programId._id) : (typeof item.programId === 'string' ? item.programId : '');
@@ -224,10 +256,13 @@ function AcademicProgramsPage() {
       } else {
         setEditingItem(null);
         const curSess = Array.isArray(sessions) ? sessions.find(s => s && s.isCurrent) : null;
+        const defaultAff = Array.isArray(affiliations)
+          ? (affiliations.find(a => ACTIVE_AFFILIATION_STATUSES.includes(a?.authorizationStatus)) || affiliations[0])
+          : null;
         setOfferingForm({
           programId: Array.isArray(programs) && programs[0]?._id ? String(programs[0]._id) : '',
           campusId: Array.isArray(campuses) && campuses[0]?._id ? String(campuses[0]._id) : '',
-          affiliationId: Array.isArray(affiliations) && affiliations[0]?._id ? String(affiliations[0]._id) : '',
+          affiliationId: defaultAff?._id ? String(defaultAff._id) : '',
           sessionId: curSess?._id ? String(curSess._id) : (Array.isArray(sessions) && sessions[0]?._id ? String(sessions[0]._id) : ''),
           curriculumVersion: 'Standard 2026 v1.0',
           seatCapacity: 60,
@@ -295,71 +330,51 @@ function AcademicProgramsPage() {
     });
   };
 
+  const validateAffiliationInput = (form, excludeId = null) => {
+    const { data, error } = buildAffiliationPayload(form);
+    if (error) return { error };
+
+    const duplicate = safeAffiliations.find(a =>
+      (!excludeId || String(a._id) !== String(excludeId)) &&
+      (a.code?.toUpperCase() === data.code || a.name?.trim().toLowerCase() === data.name.toLowerCase())
+    );
+    if (duplicate) {
+      const field = duplicate.code?.toUpperCase() === data.code ? 'code' : 'name';
+      return { error: `An affiliation with this ${field} already exists.` };
+    }
+    return { data };
+  };
+
   const handleQuickSaveAffiliation = async (e) => {
     e.preventDefault();
-    // client‑side duplicate check (case‑insensitive)
-    const dup = affiliations.find(a => a.name?.toLowerCase() === quickAffForm.name?.trim().toLowerCase() || a.code?.toUpperCase() === quickAffForm.code?.trim().toUpperCase());
-    if (dup) {
-      showMsg('error', 'An affiliation with this name or code already exists.');
+    setModalError('');
+    const { data, error } = validateAffiliationInput({
+      ...quickAffForm,
+      type: quickAffForm.type || 'University',
+      authorizationStatus: 'Approved'
+    });
+    if (error) {
+      setModalError(error);
+      showMsg('error', error);
       return;
     }
-    if (!quickAffForm.name?.trim() || !quickAffForm.code?.trim()) {
-      showMsg('error', 'University/Affiliation name and code are required.');
-      return;
-    }
+
     try {
       setActionLoading(true);
-      const res = await academicApi.createAffiliation({
-        name: quickAffForm.name.trim(),
-        code: quickAffForm.code.trim().toUpperCase(),
-        type: quickAffForm.type || 'University',
-        validityFrom: quickAffForm.validityFrom || '',
-        validityTo: quickAffForm.validityTo || '',
-        approvalReference: quickAffForm.approvalReference || '',
-        authorizationStatus: 'Approved'
-      });
+      const res = await academicApi.createAffiliation(data);
       showMsg('success', 'Affiliation registered successfully!');
       const newAff = res?.data || res;
       if (newAff?._id) {
-        setAffiliations(prev => [...prev, newAff]);
+        setAffiliations(prev => [...(Array.isArray(prev) ? prev : []), newAff]);
         setOfferingForm(prev => ({ ...prev, affiliationId: String(newAff._id) }));
       }
       setQuickAffModalOpen(false);
       setQuickAffForm({ name: '', code: '', type: 'University', validityFrom: '', validityTo: '', approvalReference: '' });
       loadAllData();
     } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Failed to add affiliation.');
-    } finally {
-      setActionLoading(false);
-    }
-  }
-    e.preventDefault();
-    if (!quickAffForm.name?.trim() || !quickAffForm.code?.trim()) {
-      showMsg('error', 'University/Affiliation name and code are required.');
-      return;
-    }
-    try {
-      setActionLoading(true);
-      const res = await academicApi.createAffiliation({
-        name: quickAffForm.name.trim(),
-        code: quickAffForm.code.trim().toUpperCase(),
-        type: quickAffForm.type || 'University',
-        validityFrom: quickAffForm.validityFrom || '',
-        validityTo: quickAffForm.validityTo || '',
-        approvalReference: quickAffForm.approvalReference || '',
-        authorizationStatus: 'Approved'
-      });
-      showMsg('success', 'Affiliation registered successfully!');
-      const newAff = res?.data || res;
-      if (newAff?._id) {
-        setAffiliations(prev => [...prev, newAff]);
-        setOfferingForm(prev => ({ ...prev, affiliationId: String(newAff._id) }));
-      }
-      setQuickAffModalOpen(false);
-      setQuickAffForm({ name: '', code: '', type: 'University', validityFrom: '', validityTo: '', approvalReference: '' });
-      loadAllData();
-    } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Failed to add affiliation.');
+      const msg = err?.response?.data?.message || err.message || 'Failed to add affiliation.';
+      setModalError(msg);
+      showMsg('error', msg);
     } finally {
       setActionLoading(false);
     }
@@ -426,9 +441,12 @@ function AcademicProgramsPage() {
         showMsg('success', 'New Program Offering created successfully!');
       }
       setModalType(null);
+      setModalError('');
       loadAllData();
     } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Operation failed.');
+      const msg = err?.response?.data?.message || err.message || 'Operation failed.';
+      setModalError(msg);
+      showMsg('error', msg);
     } finally {
       setActionLoading(false);
     }
@@ -451,6 +469,7 @@ function AcademicProgramsPage() {
   // Program Modal
   const openProgramModal = (item = null) => {
     try {
+      setModalError('');
       if (item) {
         setEditingItem(item);
         const catId = item.category?._id 
@@ -508,9 +527,12 @@ function AcademicProgramsPage() {
         showMsg('success', 'New Program created successfully!');
       }
       setModalType(null);
+      setModalError('');
       loadAllData();
     } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Operation failed.');
+      const msg = err?.response?.data?.message || err.message || 'Operation failed.';
+      setModalError(msg);
+      showMsg('error', msg);
     } finally {
       setActionLoading(false);
     }
@@ -518,6 +540,7 @@ function AcademicProgramsPage() {
 
   // Category Modal
   const openCategoryModal = (item = null) => {
+    setModalError('');
     if (item) {
       setEditingItem(item);
       setCategoryForm({
@@ -544,6 +567,7 @@ function AcademicProgramsPage() {
 
   const handleSaveCategory = async (e) => {
     e.preventDefault();
+    setModalError('');
     try {
       setActionLoading(true);
       if (editingItem) {
@@ -554,9 +578,12 @@ function AcademicProgramsPage() {
         showMsg('success', 'New Category added successfully!');
       }
       setModalType(null);
+      setModalError('');
       loadAllData();
     } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Operation failed.');
+      const msg = err?.response?.data?.message || err.message || 'Operation failed.';
+      setModalError(msg);
+      showMsg('error', msg);
     } finally {
       setActionLoading(false);
     }
@@ -564,6 +591,7 @@ function AcademicProgramsPage() {
 
   // Affiliation Modal
   const openAffiliationModal = (item = null) => {
+    setModalError('');
     if (item) {
       setEditingItem(item);
       setAffiliationForm({
@@ -598,19 +626,44 @@ function AcademicProgramsPage() {
 
   const handleSaveAffiliation = async (e) => {
     e.preventDefault();
+    setModalError('');
+    const { data, error } = validateAffiliationInput(affiliationForm, editingItem?._id);
+    if (error) {
+      setModalError(error);
+      showMsg('error', error);
+      return;
+    }
+
     try {
       setActionLoading(true);
       if (editingItem) {
-        await academicApi.updateAffiliation(editingItem._id, affiliationForm);
+        await academicApi.updateAffiliation(editingItem._id, data);
         showMsg('success', 'Affiliation updated successfully!');
       } else {
-        await academicApi.createAffiliation(affiliationForm);
+        await academicApi.createAffiliation(data);
         showMsg('success', 'New Affiliation registered successfully!');
       }
       setModalType(null);
+      setModalError('');
       loadAllData();
     } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Operation failed.');
+      const msg = err?.response?.data?.message || err.message || 'Operation failed.';
+      setModalError(msg);
+      showMsg('error', msg);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteAffiliation = async (id, name) => {
+    if (!confirm(`Are you sure you want to delete affiliation "${name}"?`)) return;
+    try {
+      setActionLoading(true);
+      await academicApi.deleteAffiliation(id);
+      showMsg('success', 'Affiliation deleted successfully.');
+      loadAllData();
+    } catch (err) {
+      showMsg('error', err?.response?.data?.message || err.message || 'Delete failed.');
     } finally {
       setActionLoading(false);
     }
@@ -704,8 +757,10 @@ function AcademicProgramsPage() {
         <div className="bg-white p-4 rounded-2xl border border-zinc-200 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Awarding Bodies</p>
-            <p className="text-2xl font-black text-zinc-950 mt-1">{affiliations.length}</p>
-            <p className="text-[11px] text-emerald-600 font-bold mt-0.5">PBTE, BISE, PU, PCP</p>
+            <p className="text-2xl font-black text-zinc-950 mt-1">{safeAffiliations.length}</p>
+            <p className="text-[11px] text-emerald-600 font-bold mt-0.5 line-clamp-1">
+              {safeAffiliations.slice(0, 4).map(a => a.code).filter(Boolean).join(', ') || 'No bodies registered'}
+            </p>
           </div>
           <div className="h-11 w-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center font-bold">
             <Award className="h-6 w-6" />
@@ -855,7 +910,7 @@ function AcademicProgramsPage() {
                         </div>
                         <div className="flex items-center justify-between text-zinc-700 font-medium">
                           <span className="text-zinc-500">Session & Campus:</span>
-                          <span className="font-bold text-zinc-950">{off.sessionName} · Main Campus</span>
+                          <span className="font-bold text-zinc-950">{off.sessionName} · {off.campusName || 'Main Campus'}</span>
                         </div>
                         <div className="flex items-center justify-between text-zinc-700 font-medium">
                           <span className="text-zinc-500">Est. Total Fee:</span>
@@ -1043,7 +1098,13 @@ function AcademicProgramsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
-                {safeAffiliations.map(a => (
+                {safeAffiliations.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-xs text-zinc-500 font-semibold">
+                      No affiliations or awarding bodies registered yet. Click &quot;Add Affiliation&quot; to register one.
+                    </td>
+                  </tr>
+                ) : safeAffiliations.map(a => (
                   <tr key={a._id} className="hover:bg-zinc-50/70 transition-colors">
                     <td className="px-4 py-3.5 font-bold text-zinc-950">{a.name}</td>
                     <td className="px-4 py-3.5">
@@ -1055,20 +1116,28 @@ function AcademicProgramsPage() {
                       {a.validityFrom && a.validityTo ? `${a.validityFrom} to ${a.validityTo}` : 'Active / Permanent'}
                     </td>
                     <td className="px-4 py-3.5">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                        a.authorizationStatus === 'Approved' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700'
-                      }`}>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${getAffiliationStatusBadgeClass(a.authorizationStatus)}`}>
                         {a.authorizationStatus}
                       </span>
                     </td>
                     <td className="px-4 py-3.5 text-right">
-                      <button
-                        onClick={() => openAffiliationModal(a)}
-                        className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700"
-                        title="Edit"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <button
+                          onClick={() => openAffiliationModal(a)}
+                          className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+                          title="Edit"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteAffiliation(a._id, a.name)}
+                          disabled={actionLoading}
+                          className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-600 cursor-pointer disabled:opacity-50"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1132,6 +1201,7 @@ function AcademicProgramsPage() {
             </div>
 
             <form onSubmit={handleSaveOffering} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+              <ModalErrorAlert message={modalError} />
               <div>
                 <label className="block text-xs font-bold text-zinc-900 mb-1">Select Program *</label>
                 <select
@@ -1158,7 +1228,9 @@ function AcademicProgramsPage() {
                   >
                     <option value="">-- Choose Affiliation --</option>
                     {safeAffiliations.map(a => (
-                      <option key={a._id} value={a._id}>{a.name} ({a.code})</option>
+                      <option key={a._id} value={a._id}>
+                        {a.name} ({a.code}){!ACTIVE_AFFILIATION_STATUSES.includes(a.authorizationStatus) ? ` — ${a.authorizationStatus}` : ''}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -1359,6 +1431,7 @@ function AcademicProgramsPage() {
             </div>
 
             <form onSubmit={handleQuickSaveAffiliation} className="p-6 space-y-4">
+              <ModalErrorAlert message={modalError} />
               <div>
                 <label className="block text-xs font-bold text-zinc-900 mb-1">University / Board Name *</label>
                 <input
@@ -1390,11 +1463,9 @@ function AcademicProgramsPage() {
                     onChange={e => setQuickAffForm(prev => ({ ...prev, type: e.target.value }))}
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
                   >
-                    <option value="University">University</option>
-                    <option value="Technical Board">Technical Board</option>
-                    <option value="Medical Council">Medical Council</option>
-                    <option value="Pharmacy Council">Pharmacy Council</option>
-                    <option value="Nursing Council">Nursing Council</option>
+                    {AFFILIATION_ORGANIZATION_TYPES.map(orgType => (
+                      <option key={orgType} value={orgType}>{orgType}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1588,6 +1659,7 @@ function AcademicProgramsPage() {
             </div>
 
             <form onSubmit={handleSaveProgram} className="p-6 space-y-3.5">
+              <ModalErrorAlert message={modalError} />
               <div>
                 <label className="block text-xs font-bold text-zinc-900 mb-1">Academic Category *</label>
                 <select
@@ -1701,6 +1773,7 @@ function AcademicProgramsPage() {
             </div>
 
             <form onSubmit={handleSaveCategory} className="p-6 space-y-3.5">
+              <ModalErrorAlert message={modalError} />
               <div>
                 <label className="block text-xs font-bold text-zinc-900 mb-1">Category Name *</label>
                 <input
@@ -1781,10 +1854,20 @@ function AcademicProgramsPage() {
               <h3 className="text-base font-bold text-zinc-950">
                 {editingItem ? 'Edit Affiliation' : 'Register Awarding Body'}
               </h3>
-              <button onClick={() => setModalType(null)} className="text-zinc-400 hover:text-zinc-900 font-bold">✕</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError('');
+                  setModalType(null);
+                }}
+                className="text-zinc-400 hover:text-zinc-900 font-bold cursor-pointer"
+              >
+                ✕
+              </button>
             </div>
 
             <form onSubmit={handleSaveAffiliation} className="p-6 space-y-3.5">
+              <ModalErrorAlert message={modalError} />
               <div>
                 <label className="block text-xs font-bold text-zinc-900 mb-1">Awarding Body / University / Board *</label>
                 <input
@@ -1816,11 +1899,12 @@ function AcademicProgramsPage() {
                     onChange={e => setAffiliationForm(prev => ({ ...prev, type: e.target.value }))}
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs font-bold text-zinc-950"
                   >
-                    <option value="Technical Board">Technical Board</option>
-                    <option value="Board of Intermediate & Secondary Education">BISE Board</option>
-                    <option value="University">University</option>
-                    <option value="Council">Council</option>
-                    <option value="Vocational Agency">Vocational Agency</option>
+                    {AFFILIATION_ORGANIZATION_TYPES.map(orgType => (
+                      <option key={orgType} value={orgType}>{orgType}</option>
+                    ))}
+                    {affiliationForm.type && !AFFILIATION_ORGANIZATION_TYPES.includes(affiliationForm.type) && (
+                      <option value={affiliationForm.type}>{affiliationForm.type}</option>
+                    )}
                   </select>
                 </div>
               </div>
@@ -1843,10 +1927,12 @@ function AcademicProgramsPage() {
                     onChange={e => setAffiliationForm(prev => ({ ...prev, authorizationStatus: e.target.value }))}
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs font-bold text-zinc-950"
                   >
-                    <option value="Approved">Approved</option>
-                    <option value="Pending Renewal">Pending Renewal</option>
-                    <option value="Conditional">Conditional</option>
-                    <option value="Suspended">Suspended</option>
+                    {AFFILIATION_AUTHORIZATION_STATUSES.map(status => (
+                      <option key={status} value={status}>{status}</option>
+                    ))}
+                    {affiliationForm.authorizationStatus && !AFFILIATION_AUTHORIZATION_STATUSES.includes(affiliationForm.authorizationStatus) && (
+                      <option value={affiliationForm.authorizationStatus}>{affiliationForm.authorizationStatus}</option>
+                    )}
                   </select>
                 </div>
               </div>
@@ -1854,7 +1940,10 @@ function AcademicProgramsPage() {
               <div className="pt-3 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setModalType(null)}
+                  onClick={() => {
+                    setModalError('');
+                    setModalType(null);
+                  }}
                   className="px-4 py-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
                 >
                   Cancel

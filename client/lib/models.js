@@ -788,7 +788,7 @@ const affiliationSchema = new mongoose.Schema({
   code: { type: String, required: true, trim: true, uppercase: true, unique: true },
   type: { 
     type: String, 
-    enum: ['University', 'Board of Intermediate & Secondary Education', 'Technical Board', 'Council', 'Vocational Agency', 'Autonomous Body'], 
+    enum: ['Technical Board', 'Board', 'Board of Intermediate & Secondary Education', 'University', 'Council', 'Vocational Agency', 'Institute', 'Autonomous Body'], 
     default: 'Technical Board' 
   },
   approvalReference: { type: String, default: '' },
@@ -801,7 +801,7 @@ const affiliationSchema = new mongoose.Schema({
   address: { type: String, default: '' },
   authorizationStatus: { 
     type: String, 
-    enum: ['Approved', 'Pending Renewal', 'Conditional', 'Suspended', 'Expired'], 
+    enum: ['Approved', 'Affiliated', 'Pending', 'Pending Renewal', 'Conditional', 'Suspended', 'Expired'], 
     default: 'Approved' 
   },
   isActive: { type: Boolean, default: true }

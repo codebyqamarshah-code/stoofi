@@ -2,9 +2,14 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Affiliation } from '@/lib/models';
 import { ensureAcademicHierarchySeeded } from '@/lib/academicSeed.service';
+import { buildAffiliationPayload } from '@/lib/academicUtils';
+import { authenticateRequest } from '@/lib/authGuard';
 
-export async function GET() {
+export async function GET(req) {
   try {
+    const { error: authError } = await authenticateRequest(req);
+    if (authError) return authError;
+
     await connectDB();
     await ensureAcademicHierarchySeeded();
     const affiliations = await Affiliation.find().sort({ name: 1 }).lean();
@@ -16,29 +21,32 @@ export async function GET() {
 
 export async function POST(req) {
   try {
+    const { error: authError } = await authenticateRequest(req, {
+      allowedRoles: ['Super Admin', 'Admin']
+    });
+    if (authError) return authError;
+
     await connectDB();
     const body = await req.json();
-    const { name, code, type, approvalReference, verificationEvidence, validityFrom, validityTo, contactPerson, contactPhone, contactEmail, address, authorizationStatus, isActive } = body;
-    if (!name || !code) {
-      return NextResponse.json({ success: false, message: 'Name and Code are required.' }, { status: 400 });
+    const { data, error } = buildAffiliationPayload(body);
+    if (error) {
+      return NextResponse.json({ success: false, message: error }, { status: 400 });
     }
-    const aff = await Affiliation.create({
-      name: name.trim(),
-      code: code.trim().toUpperCase(),
-      type: type || 'Technical Board',
-      approvalReference: approvalReference || '',
-      verificationEvidence: verificationEvidence || '',
-      validityFrom: validityFrom || '',
-      validityTo: validityTo || '',
-      contactPerson: contactPerson || '',
-      contactPhone: contactPhone || '',
-      contactEmail: contactEmail || '',
-      address: address || '',
-      authorizationStatus: authorizationStatus || 'Approved',
-      isActive: isActive !== false
-    });
+
+    const existingByCode = await Affiliation.findOne({ code: data.code }).lean();
+    if (existingByCode) {
+      return NextResponse.json(
+        { success: false, message: `An affiliation with code "${data.code}" already exists.` },
+        { status: 400 }
+      );
+    }
+
+    const aff = await Affiliation.create(data);
     return NextResponse.json({ success: true, data: aff }, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ success: false, message: error.message }, { status: 400 });
+    const message = error?.code === 11000
+      ? 'An affiliation with this code already exists.'
+      : error.message;
+    return NextResponse.json({ success: false, message }, { status: 400 });
   }
 }

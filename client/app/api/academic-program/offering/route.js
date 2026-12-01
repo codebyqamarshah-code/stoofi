@@ -2,9 +2,14 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { ProgramOffering, Program, Affiliation, Campus, AcademicSession, Batch } from '@/lib/models';
 import { ensureAcademicHierarchySeeded } from '@/lib/academicSeed.service';
+import { ACTIVE_AFFILIATION_STATUSES } from '@/lib/academicUtils';
+import { authenticateRequest } from '@/lib/authGuard';
 
 export async function GET(req) {
   try {
+    const { error: authError } = await authenticateRequest(req);
+    if (authError) return authError;
+
     await connectDB();
     await ensureAcademicHierarchySeeded();
     const { searchParams } = new URL(req.url);
@@ -43,6 +48,11 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
+    const { error: authError } = await authenticateRequest(req, {
+      allowedRoles: ['Super Admin', 'Admin']
+    });
+    if (authError) return authError;
+
     await connectDB();
     const body = await req.json();
     const { 
@@ -74,10 +84,10 @@ export async function POST(req) {
     if (!prog) return NextResponse.json({ success: false, message: 'Selected program does not exist.' }, { status: 404 });
     if (!aff) return NextResponse.json({ success: false, message: 'Selected affiliation does not exist.' }, { status: 404 });
 
-    if (aff.authorizationStatus !== 'Approved') {
+    if (!ACTIVE_AFFILIATION_STATUSES.includes(aff.authorizationStatus)) {
       return NextResponse.json({ 
         success: false, 
-        message: `Cannot create offering: Affiliation "${aff.name}" is not approved (Status: ${aff.authorizationStatus}).` 
+        message: `Cannot create offering: Affiliation "${aff.name}" must be Approved or Affiliated (Status: ${aff.authorizationStatus}).` 
       }, { status: 400 });
     }
 

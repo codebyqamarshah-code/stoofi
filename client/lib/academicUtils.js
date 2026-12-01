@@ -147,3 +147,84 @@ export function sortClassesAcademic(classList, options = {}) {
     return String(nameA).localeCompare(String(nameB), undefined, { numeric: true, sensitivity: 'base' });
   });
 }
+
+export const AFFILIATION_ORGANIZATION_TYPES = [
+  'Technical Board',
+  'Board',
+  'University',
+  'Council',
+  'Vocational Agency',
+  'Institute',
+];
+
+export const AFFILIATION_AUTHORIZATION_STATUSES = [
+  'Approved',
+  'Affiliated',
+  'Pending',
+  'Pending Renewal',
+  'Conditional',
+  'Suspended',
+];
+
+export const ACTIVE_AFFILIATION_STATUSES = ['Approved', 'Affiliated'];
+
+const AFFILIATION_STRING_FIELDS = [
+  'type',
+  'approvalReference',
+  'verificationEvidence',
+  'validityFrom',
+  'validityTo',
+  'contactPerson',
+  'contactPhone',
+  'contactEmail',
+  'address',
+  'authorizationStatus',
+];
+
+/**
+ * Validates and normalizes an Affiliation create/update payload.
+ */
+export function buildAffiliationPayload(body, { partial = false } = {}) {
+  const payload = {};
+
+  if (!partial || body?.name !== undefined) {
+    const trimmedName = typeof body?.name === 'string' ? body.name.trim() : '';
+    if (!trimmedName) {
+      return { error: 'Awarding Body name and code are required.' };
+    }
+    payload.name = trimmedName;
+  }
+
+  if (!partial || body?.code !== undefined) {
+    const normalizedCode = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : '';
+    if (!normalizedCode) {
+      return { error: 'Awarding Body name and code are required.' };
+    }
+    payload.code = normalizedCode;
+  }
+
+  for (const field of AFFILIATION_STRING_FIELDS) {
+    if (body?.[field] !== undefined) {
+      payload[field] = typeof body[field] === 'string' ? body[field].trim() : '';
+    } else if (!partial) {
+      if (field === 'type') payload.type = 'Technical Board';
+      else if (field === 'authorizationStatus') payload.authorizationStatus = 'Approved';
+      else payload[field] = '';
+    }
+  }
+
+  if (!partial && !payload.type) payload.type = 'Technical Board';
+  if (!partial && !payload.authorizationStatus) payload.authorizationStatus = 'Approved';
+
+  if (body?.isActive !== undefined) {
+    payload.isActive = Boolean(body.isActive);
+  } else if (!partial) {
+    payload.isActive = true;
+  }
+
+  if (payload.validityFrom && payload.validityTo && payload.validityFrom > payload.validityTo) {
+    return { error: 'Validity start date must be before end date.' };
+  }
+
+  return { data: payload };
+}

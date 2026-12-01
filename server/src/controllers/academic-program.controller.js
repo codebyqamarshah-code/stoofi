@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const AcademicCategory = require('../models/AcademicCategory');
 const Affiliation = require('../models/Affiliation');
 const Campus = require('../models/Campus');
@@ -161,50 +162,130 @@ exports.getAllAffiliations = async (req, res) => {
   }
 };
 
+const ACTIVE_AFFILIATION_STATUSES = ['Approved', 'Affiliated'];
+const AFFILIATION_STRING_FIELDS = [
+  'type',
+  'approvalReference',
+  'verificationEvidence',
+  'validityFrom',
+  'validityTo',
+  'contactPerson',
+  'contactPhone',
+  'contactEmail',
+  'address',
+  'authorizationStatus',
+];
+
+function buildAffiliationPayload(body, { partial = false } = {}) {
+  const payload = {};
+  if (!partial || body?.name !== undefined) {
+    const trimmedName = typeof body?.name === 'string' ? body.name.trim() : '';
+    if (!trimmedName) return { error: 'Awarding Body name and code are required.' };
+    payload.name = trimmedName;
+  }
+  if (!partial || body?.code !== undefined) {
+    const normalizedCode = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : '';
+    if (!normalizedCode) return { error: 'Awarding Body name and code are required.' };
+    payload.code = normalizedCode;
+  }
+  for (const field of AFFILIATION_STRING_FIELDS) {
+    if (body?.[field] !== undefined) {
+      payload[field] = typeof body[field] === 'string' ? body[field].trim() : '';
+    } else if (!partial) {
+      if (field === 'type') payload.type = 'Technical Board';
+      else if (field === 'authorizationStatus') payload.authorizationStatus = 'Approved';
+      else payload[field] = '';
+    }
+  }
+  if (!partial && !payload.type) payload.type = 'Technical Board';
+  if (!partial && !payload.authorizationStatus) payload.authorizationStatus = 'Approved';
+  if (body?.isActive !== undefined) payload.isActive = Boolean(body.isActive);
+  else if (!partial) payload.isActive = true;
+  if (payload.validityFrom && payload.validityTo && payload.validityFrom > payload.validityTo) {
+    return { error: 'Validity start date must be before end date.' };
+  }
+  return { data: payload };
+}
+
 exports.createAffiliation = async (req, res) => {
   try {
-    const { name, code, type, approvalReference, verificationEvidence, validityFrom, validityTo, contactPerson, contactPhone, contactEmail, address, authorizationStatus, isActive } = req.body;
-    if (!name || !code) {
-      return res.status(400).json({ success: false, message: 'Name and Code are required.' });
+    const { data, error } = buildAffiliationPayload(req.body);
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
-    const aff = await Affiliation.create({
-      name: name.trim(),
-      code: code.trim().toUpperCase(),
-      type: type || 'Technical Board',
-      approvalReference: approvalReference || '',
-      verificationEvidence: verificationEvidence || '',
-      validityFrom: validityFrom || '',
-      validityTo: validityTo || '',
-      contactPerson: contactPerson || '',
-      contactPhone: contactPhone || '',
-      contactEmail: contactEmail || '',
-      address: address || '',
-      authorizationStatus: authorizationStatus || 'Approved',
-      isActive: isActive !== false
-    });
+    const existingByCode = await Affiliation.findOne({ code: data.code }).lean();
+    if (existingByCode) {
+      return res.status(400).json({ success: false, message: `An affiliation with code "${data.code}" already exists.` });
+    }
+    const aff = await Affiliation.create(data);
     res.status(201).json({ success: true, data: aff });
   } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
+    const message = error?.code === 11000 ? 'An affiliation with this code already exists.' : error.message;
+    res.status(400).json({ success: false, message });
   }
 };
 
 exports.updateAffiliation = async (req, res) => {
   try {
-    const aff = await Affiliation.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid affiliation ID.' });
+    }
+    const existing = await Affiliation.findById(id).lean();
+    if (!existing) return res.status(404).json({ success: false, message: 'Affiliation not found.' });
+
+    const { data, error } = buildAffiliationPayload(req.body, { partial: true });
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
+    }
+    const nextFrom = data.validityFrom !== undefined ? data.validityFrom : existing.validityFrom;
+    const nextTo = data.validityTo !== undefined ? data.validityTo : existing.validityTo;
+    if (nextFrom && nextTo && nextFrom > nextTo) {
+      return res.status(400).json({ success: false, message: 'Validity start date must be before end date.' });
+    }
+    if (data.code) {
+      const duplicate = await Affiliation.findOne({ code: data.code, _id: { $ne: id } }).lean();
+      if (duplicate) {
+        return res.status(400).json({ success: false, message: `An affiliation with code "${data.code}" already exists.` });
+      }
+    }
+
+    const aff = await Affiliation.findByIdAndUpdate(id, data, { new: true, runValidators: true });
     if (!aff) return res.status(404).json({ success: false, message: 'Affiliation not found.' });
+
+    if (aff.name !== existing.name) {
+      await Promise.all([
+        ProgramOffering.updateMany({ affiliationId: id }, { $set: { affiliationName: aff.name } }),
+        StudentEnrollment.updateMany({ affiliationId: id }, { $set: { affiliationName: aff.name } })
+      ]);
+    }
     res.status(200).json({ success: true, data: aff });
   } catch (error) {
-    res.status(400).json({ success: false, message: error.message });
+    const message = error?.code === 11000 ? 'An affiliation with this code already exists.' : error.message;
+    res.status(400).json({ success: false, message });
   }
 };
 
 exports.deleteAffiliation = async (req, res) => {
   try {
-    const count = await ProgramOffering.countDocuments({ affiliationId: req.params.id });
-    if (count > 0) {
-      return res.status(400).json({ success: false, message: `Cannot delete: ${count} offerings use this affiliation.` });
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid affiliation ID.' });
     }
-    await Affiliation.findByIdAndDelete(req.params.id);
+    const [offeringCount, enrollmentCount] = await Promise.all([
+      ProgramOffering.countDocuments({ affiliationId: id }),
+      StudentEnrollment.countDocuments({ affiliationId: id })
+    ]);
+    if (offeringCount > 0) {
+      return res.status(400).json({ success: false, message: `Cannot delete: ${offeringCount} offering(s) use this affiliation.` });
+    }
+    if (enrollmentCount > 0) {
+      return res.status(400).json({ success: false, message: `Cannot delete: ${enrollmentCount} student enrollment(s) use this affiliation.` });
+    }
+    const deleted = await Affiliation.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Affiliation not found.' });
+    }
     res.status(200).json({ success: true, message: 'Affiliation deleted successfully.' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -363,10 +444,10 @@ exports.createOffering = async (req, res) => {
     if (!aff) return res.status(404).json({ success: false, message: 'Selected affiliation does not exist.' });
 
     // Validate affiliation status
-    if (aff.authorizationStatus !== 'Approved') {
+    if (!ACTIVE_AFFILIATION_STATUSES.includes(aff.authorizationStatus)) {
       return res.status(400).json({ 
         success: false, 
-        message: `Cannot create offering: Affiliation "${aff.name}" is not approved (Status: ${aff.authorizationStatus}).` 
+        message: `Cannot create offering: Affiliation "${aff.name}" must be Approved or Affiliated (Status: ${aff.authorizationStatus}).` 
       });
     }
 
@@ -438,6 +519,17 @@ exports.createOffering = async (req, res) => {
 
 exports.updateOffering = async (req, res) => {
   try {
+    if (req.body.affiliationId) {
+      const aff = await Affiliation.findById(req.body.affiliationId);
+      if (!aff) return res.status(404).json({ success: false, message: 'Selected affiliation does not exist.' });
+      if (!ACTIVE_AFFILIATION_STATUSES.includes(aff.authorizationStatus)) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot assign affiliation "${aff.name}": must be Approved or Affiliated (Status: ${aff.authorizationStatus}).`
+        });
+      }
+      req.body.affiliationName = aff.name;
+    }
     const offering = await ProgramOffering.findByIdAndUpdate(req.params.id, req.body, { new: true });
     if (!offering) return res.status(404).json({ success: false, message: 'Offering not found.' });
     res.status(200).json({ success: true, data: offering });

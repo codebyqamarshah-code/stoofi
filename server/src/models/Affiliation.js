@@ -6,11 +6,13 @@ const schema = new mongoose.Schema({
   type: { 
     type: String, 
     enum: [
-      'University', 
+      'Technical Board',
+      'Board',
       'Board of Intermediate & Secondary Education', 
-      'Technical Board', 
+      'University', 
       'Council', 
       'Vocational Agency', 
+      'Institute',
       'Autonomous Body'
     ], 
     default: 'Technical Board' 
@@ -25,7 +27,7 @@ const schema = new mongoose.Schema({
   address: { type: String, default: '' },
   authorizationStatus: { 
     type: String, 
-    enum: ['Approved', 'Pending Renewal', 'Conditional', 'Suspended', 'Expired'], 
+    enum: ['Approved', 'Affiliated', 'Pending', 'Pending Renewal', 'Conditional', 'Suspended', 'Expired'], 
     default: 'Approved' 
   },
   isActive: { type: Boolean, default: true }
