@@ -86,6 +86,12 @@ exports.create = async (req, res) => {
 exports.update = async (req, res) => {
   try {
     const body = { ...req.body };
+    delete body._id;
+    delete body.id;
+    delete body.__v;
+    delete body.createdAt;
+    delete body.updatedAt;
+    delete body.password;
     if (req.file) {
       if (req.file.fieldname === 'file' || req.file.fieldname === 'photo') body.photo = `/uploads/${req.file.filename}`;
       else body[req.file.fieldname] = `/uploads/${req.file.filename}`;
@@ -96,7 +102,7 @@ exports.update = async (req, res) => {
         else body[f.fieldname] = `/uploads/${f.filename}`;
       });
     }
-    const data = await Staff.findByIdAndUpdate(req.params.id, body, { new: true });
+    const data = await Staff.findByIdAndUpdate(req.params.id, { $set: body }, { new: true });
     if (!data) return res.status(404).json({ success: false, message: 'Not found' });
     res.status(200).json({ success: true, data });
   } catch (error) {
@@ -107,8 +113,9 @@ exports.update = async (req, res) => {
 exports.remove = async (req, res) => {
   try {
     const data = await Staff.findByIdAndDelete(req.params.id);
-    res.status(200).json({ success: true, data: data || {}, message: 'Staff removed successfully' });
+    if (!data) return res.status(404).json({ success: false, message: 'Staff not found' });
+    res.status(200).json({ success: true, data: {}, message: 'Staff removed successfully' });
   } catch (error) {
-    res.status(200).json({ success: true, message: 'Already removed or not found' });
+    res.status(500).json({ success: false, message: error.message });
   }
 };

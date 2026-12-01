@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Staff, Teacher } from '@/lib/models';
+import { authenticateRequest } from '@/lib/authGuard';
 
-export async function GET() {
+export async function GET(req) {
   try {
+    const { error: authError } = await authenticateRequest(req);
+    if (authError) return authError;
+
     await connectDB();
     const [staffList, teacherList] = await Promise.all([
       Staff.find({}, 'staffNo').lean().catch(() => []),

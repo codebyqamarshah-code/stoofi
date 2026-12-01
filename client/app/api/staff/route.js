@@ -1,9 +1,19 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { Staff, Teacher, Department, Designation } from '@/lib/models';
+import { Staff, Teacher, User } from '@/lib/models';
+import { authenticateRequest } from '@/lib/authGuard';
+import {
+  enrichStaffWithHrDetails,
+  parseStaffRequestBody,
+  resolveDepartmentRef,
+  resolveDesignationRef
+} from '@/lib/hrSync.service';
 
 export async function GET(req) {
   try {
+    const { error: authError } = await authenticateRequest(req);
+    if (authError) return authError;
+
     await connectDB();
 
     const { searchParams } = new URL(req.url);
@@ -23,7 +33,9 @@ export async function GET(req) {
         { mobile: { $regex: search, $options: 'i' } },
         { staffNo: { $regex: search, $options: 'i' } },
         { department: { $regex: search, $options: 'i' } },
-        { designation: { $regex: search, $options: 'i' } }
+        { departmentCode: { $regex: search, $options: 'i' } },
+        { designation: { $regex: search, $options: 'i' } },
+        { designationCode: { $regex: search, $options: 'i' } }
       ];
     }
     if (staffNo) {
@@ -39,7 +51,7 @@ export async function GET(req) {
       Staff.countDocuments(query)
     ]);
 
-    // If query returned 0 staff and role === 'Teacher', fallback check Teacher model
+    // Fallback check Teacher model if empty
     let rawList = data;
     if (rawList.length === 0 && (role === 'Teacher' || !role || role === 'All')) {
       const teacherQuery = {};
@@ -61,19 +73,10 @@ export async function GET(req) {
       }
     }
 
-    // Fetch departments and designations to resolve any empty fields/IDs
-    const [depts, desigs] = await Promise.all([
-      Department.find().select('_id name').lean().catch(() => []),
-      Designation.find().select('_id name').lean().catch(() => [])
-    ]);
-    const deptMap = {};
-    (depts || []).forEach(d => { deptMap[String(d._id)] = d.name; });
-    const desigMap = {};
-    (desigs || []).forEach(d => { desigMap[String(d._id)] = d.name; });
+    const enrichedStaff = await enrichStaffWithHrDetails(rawList);
 
-    // Look up associated users to sync avatar photos and real login permission status
-    const { User } = await import('@/lib/models');
-    const emails = rawList.map(s => s.email?.trim().toLowerCase()).filter(Boolean);
+    // Sync avatar photos and login permission status from associated User docs
+    const emails = enrichedStaff.map(s => s.email?.trim().toLowerCase()).filter(Boolean);
     const userDocs = emails.length > 0
       ? await User.find({ email: { $in: emails } }).select('email avatar status loginEnabled').lean().catch(() => [])
       : [];
@@ -82,8 +85,7 @@ export async function GET(req) {
       if (u.email) userMap[u.email.toLowerCase()] = u;
     });
 
-    // Normalize each staff record for consistent consumption across all components
-    const result = rawList.map(s => {
+    const result = enrichedStaff.map(s => {
       const id = (s._id || s.id || '').toString();
       const fullName = `${s.firstName || ''} ${s.lastName || ''}`.trim() || s.name || 'Staff Member';
       const phone = s.mobile || s.phone || s.emergencyMobile || '';
@@ -92,8 +94,6 @@ export async function GET(req) {
       const rawAvatar = matchedUser?.avatar || s.staffPhoto || s.photo || '';
       const hasImg = Boolean(rawAvatar && typeof rawAvatar === 'string' && rawAvatar.trim());
       const photo = hasImg ? (rawAvatar.startsWith('data:') ? rawAvatar : `/api/staff/${id}/photo`) : null;
-      const department = s.department || deptMap[String(s.departmentId)] || (s.role === 'Super Admin' || s.role === 'Admin' ? 'Administration' : 'Academics');
-      const designation = s.designation || desigMap[String(s.designationId)] || s.role || 'Staff Member';
       const loginEnabled = s.loginEnabled !== false && matchedUser?.status !== 'Inactive' && matchedUser?.loginEnabled !== false;
 
       return {
@@ -102,8 +102,6 @@ export async function GET(req) {
         _id: id,
         name: fullName,
         fullName,
-        department,
-        designation,
         phone,
         mobile: phone,
         photo,
@@ -136,41 +134,20 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
+    const { error: authError } = await authenticateRequest(req, {
+      allowedRoles: ['Super Admin', 'Admin']
+    });
+    if (authError) return authError;
+
     await connectDB();
-
-    const contentType = req.headers.get('content-type') || '';
-    let body = {};
-
-    if (contentType.includes('multipart/form-data') || contentType.includes('application/x-www-form-urlencoded')) {
-      const formData = await req.formData();
-      for (const [key, value] of formData.entries()) {
-        if (value && typeof value === 'object' && typeof value.arrayBuffer === 'function') {
-          // File object uploaded
-          try {
-            const bytes = await value.arrayBuffer();
-            if (bytes.byteLength > 0) {
-              const buffer = Buffer.from(bytes);
-              const mime = value.type || 'image/jpeg';
-              const base64 = buffer.toString('base64');
-              const dataUrl = `data:${mime};base64,${base64}`;
-              body[key] = dataUrl;
-              if (key === 'photo') body.staffPhoto = dataUrl;
-            }
-          } catch (_) {}
-        } else if (value !== undefined && value !== null && value !== '') {
-          body[key] = value;
-        }
-      }
-    } else {
-      body = await req.json();
-    }
+    const body = await parseStaffRequestBody(req);
 
     if (!body.firstName || !String(body.firstName).trim()) {
       return NextResponse.json({ success: false, message: 'First name is required' }, { status: 400 });
     }
 
     body.firstName = String(body.firstName).trim();
-    if (body.lastName) body.lastName = String(body.lastName).trim();
+    if (body.lastName !== undefined) body.lastName = String(body.lastName || '').trim();
     if (!body.role) body.role = 'Teacher';
 
     // Auto-generate staffNo if not provided
@@ -193,27 +170,26 @@ export async function POST(req) {
       body.staffNo = `PRCS${String(maxNum + 1).padStart(4, '0')}`;
     }
 
-    // Canonical photo handling: store ONLY in photo field to prevent database bloat
     const photoData = body.photo || body.staffPhoto || '';
     if (photoData) {
       body.photo = photoData;
       delete body.staffPhoto;
     }
 
-    // Resolve department name if only departmentId was sent
-    if (body.departmentId && (!body.department || !String(body.department).trim())) {
-      try {
-        const dept = await Department.findById(body.departmentId).lean();
-        if (dept?.name) body.department = dept.name;
-      } catch (_) {}
+    // Resolve live Department and Designation references & codes
+    const [deptRef, desigRef] = await Promise.all([
+      resolveDepartmentRef({ departmentId: body.departmentId, department: body.department }),
+      resolveDesignationRef({ designationId: body.designationId, designation: body.designation })
+    ]);
+    if (deptRef.department) {
+      body.departmentId = deptRef.departmentId;
+      body.department = deptRef.department;
+      body.departmentCode = deptRef.departmentCode || body.departmentCode || '';
     }
-
-    // Resolve designation name if only designationId was sent
-    if (body.designationId && (!body.designation || !String(body.designation).trim())) {
-      try {
-        const desig = await Designation.findById(body.designationId).lean();
-        if (desig?.name) body.designation = desig.name;
-      } catch (_) {}
+    if (desigRef.designation) {
+      body.designationId = desigRef.designationId;
+      body.designation = desigRef.designation;
+      body.designationCode = desigRef.designationCode || body.designationCode || '';
     }
 
     const created = await Staff.create(body);

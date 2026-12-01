@@ -1,18 +1,19 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   ChevronRight, User, Phone, Mail, MapPin, Calendar,
   GraduationCap, Users, FileText, Download, Printer, ArrowLeft,
   BadgeCheck, Home, Heart, Briefcase, Hash, Clock, Shield, Building,
-  DollarSign, Share2, Award, ExternalLink
+  DollarSign, Share2, Award, ExternalLink, Pencil, Trash2, AlertTriangle, Loader2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import api from '@/services/api';
 import { exportToExcel } from '@/lib/exportUtils';
 import { formatDateDMY, getPhotoUrl } from '@/lib/utils';
+import { extractHrArray } from '@/lib/hrUtils';
 import StaffAvatar from '@/components/staff/StaffAvatar';
 
 const DEMO_STAFF = [
@@ -98,21 +99,14 @@ function SectionCard({ title, icon: Icon, children }) {
   );
 }
 
-function extractArray(val) {
-  if (!val) return [];
-  if (Array.isArray(val)) return val;
-  if (Array.isArray(val?.data)) return val.data;
-  if (Array.isArray(val?.data?.data)) return val.data.data;
-  if (Array.isArray(val?.value)) return val.value;
-  if (Array.isArray(val?.value?.data)) return val.value.data;
-  if (Array.isArray(val?.value?.data?.data)) return val.value.data.data;
-  return [];
-}
-
 export default function StaffProfilePage() {
   const { id } = useParams();
+  const router = useRouter();
   const [staff, setStaff] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     if (!id || id === 'undefined') {
@@ -128,7 +122,7 @@ export default function StaffProfilePage() {
         if (!s) {
           // If direct ID lookup didn't succeed, search in staff list
           const allRes = await api.get('/staff?limit=1000').catch(() => null);
-          const list = extractArray(allRes);
+          const list = extractHrArray(allRes);
           s = list.find(item =>
             String(item._id) === String(id) ||
             String(item.id) === String(id) ||
@@ -181,6 +175,23 @@ export default function StaffProfilePage() {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!staff) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      const targetId = staff._id || staff.id || id;
+      const res = await api.delete(`/staff/${targetId}`);
+      if (res?.success === false) {
+        throw new Error(res.message || 'Failed to delete staff member.');
+      }
+      router.push('/dashboard/hr/staff-directory');
+    } catch (err) {
+      setDeleteError(err?.response?.data?.message || err?.message || 'Failed to delete staff member.');
+      setDeleting(false);
+    }
   };
 
   if (loading) {
@@ -284,6 +295,22 @@ export default function StaffProfilePage() {
 
           {/* Actions */}
           <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
+            <Link href={`/dashboard/hr/add-staff?edit=${staff._id || staff.id}`}>
+              <Button
+                variant="outline"
+                className="border-zinc-200 text-[#084A86] hover:bg-blue-50 hover:border-[#084A86] font-semibold text-xs h-9 px-3.5 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit Staff
+              </Button>
+            </Link>
+            <Button
+              type="button"
+              onClick={() => { setDeleteError(''); setShowDeleteModal(true); }}
+              variant="outline"
+              className="border-zinc-200 text-rose-600 hover:bg-rose-50 hover:border-rose-300 font-semibold text-xs h-9 px-3.5 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </Button>
             <Button
               onClick={handleExportExcel}
               className="bg-[#009966] hover:bg-[#008055] text-white font-semibold text-xs h-9 px-4 flex items-center gap-2 cursor-pointer shadow-sm"
@@ -418,6 +445,48 @@ export default function StaffProfilePage() {
           )}
         </div>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 print:hidden">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-zinc-200 space-y-4">
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="h-10 w-10 rounded-full bg-rose-50 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-zinc-950">Delete Staff Member?</h3>
+                <p className="text-xs text-zinc-500">This permanently removes {fullName}.</p>
+              </div>
+            </div>
+            {deleteError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700">
+                {deleteError}
+              </div>
+            )}
+            <div className="flex gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowDeleteModal(false)}
+                disabled={deleting}
+                className="flex-1 text-xs font-semibold"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+                className="flex-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold gap-1.5"
+              >
+                {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                Delete Staff
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

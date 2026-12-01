@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { Staff, Teacher, Department, Designation } from '@/lib/models';
+import { Staff, Teacher } from '@/lib/models';
+import { authenticateRequest } from '@/lib/authGuard';
+import { getHrLookupMaps } from '@/lib/hrSync.service';
 
 const cleanDateStr = (val) => {
   if (!val) return '';
@@ -65,7 +67,13 @@ const cleanDateStr = (val) => {
 
 export async function POST(req) {
   try {
+    const { error: authError } = await authenticateRequest(req, {
+      allowedRoles: ['Super Admin', 'Admin']
+    });
+    if (authError) return authError;
+
     await connectDB();
+    const { deptByName, desigByName } = await getHrLookupMaps();
     const body = await req.json().catch(() => ({}));
     const rawList = Array.isArray(body.staff) ? body.staff : (Array.isArray(body) ? body : []);
 
@@ -143,6 +151,8 @@ export async function POST(req) {
       const role = (row.role || 'Teacher').trim();
       const designation = (row.designation || (role === 'Teacher' ? 'Lecturer' : 'Staff')).trim();
       const department = (row.department || 'Academics').trim();
+      const matchedDept = deptByName.get(department.toLowerCase());
+      const matchedDesig = desigByName.get(designation.toLowerCase());
       const gender = (row.gender || 'Male').trim();
       const fatherName = (row.fatherName || '').trim();
       const cnic = (row.cnic || '').trim();
@@ -161,7 +171,11 @@ export async function POST(req) {
         name: `${firstName} ${lastName}`.trim(),
         role,
         designation,
+        designationId: matchedDesig ? String(matchedDesig._id) : '',
+        designationCode: matchedDesig?.code || '',
         department,
+        departmentId: matchedDept ? String(matchedDept._id) : '',
+        departmentCode: matchedDept?.code || '',
         gender,
         email,
         phone,

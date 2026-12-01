@@ -293,8 +293,10 @@ const staffSchema = new mongoose.Schema({
   experience: { type: String, default: '' },
   departmentId: { type: String, default: '' },
   department: { type: String, default: '', trim: true },
+  departmentCode: { type: String, default: '', trim: true, uppercase: true },
   designationId: { type: String, default: '' },
   designation: { type: String, default: '', trim: true },
+  designationCode: { type: String, default: '', trim: true, uppercase: true },
   basicSalary: { type: Number, default: 0 },
   salary: { type: Number, default: 0 },
   allowances: { type: Number, default: 0 },
@@ -1568,6 +1570,7 @@ export const ItemIssue = mongoose.models.ItemIssue || mongoose.model('ItemIssue'
 // --- DEPARTMENT ---
 const departmentSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
+  code: { type: String, default: '', trim: true, uppercase: true },
   description: { type: String, default: '', trim: true }
 }, { timestamps: true });
 export const Department = mongoose.models.Department || mongoose.model('Department', departmentSchema);
@@ -1575,8 +1578,10 @@ export const Department = mongoose.models.Department || mongoose.model('Departme
 // --- DESIGNATION ---
 const designationSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
+  code: { type: String, default: '', trim: true, uppercase: true },
   departmentId: { type: String, default: '' },
   department: { type: String, default: '', trim: true },
+  departmentCode: { type: String, default: '', trim: true, uppercase: true },
   description: { type: String, default: '', trim: true }
 }, { timestamps: true });
 export const Designation = mongoose.models.Designation || mongoose.model('Designation', designationSchema);

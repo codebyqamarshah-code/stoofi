@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { 
   ChevronRight, 
@@ -21,8 +21,16 @@ import { CrudForm } from "@/components/ui/CrudForm";
 import { ImageUpload } from "@/components/ui/ImageUpload";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import StaffImportModal from "@/components/StaffImportModal";
+import { getPhotoUrl } from "@/lib/utils";
+import {
+  HR_ROLES as ROLES,
+  DEFAULT_DEPARTMENTS,
+  DEFAULT_DESIGNATIONS,
+  extractHrArray as extractArray,
+  findHrEntityMatch
+} from "@/lib/hrUtils";
 
 const TODAY = new Date().toISOString().split('T')[0];
 
@@ -34,52 +42,14 @@ const TABS = [
   { id: 'document', label: 'DOCUMENT INFO', icon: FileText }
 ];
 
-const ROLES = [
-  'Teacher',
-  'Staff',
-  'Admin',
-  'Director',
-  'Marketer',
-  'Accountant',
-  'Librarian',
-  'Receptionist',
-  'Driver',
-  'Other'
-];
-
-const DEFAULT_DEPARTMENTS = [
-  { _id: 'dept-allied', name: 'Allied Health Sciences Department' },
-  { _id: 'dept-nursing', name: 'Nursing Sciences Department' },
-  { _id: 'dept-cs', name: 'Computer Science & IT Department' },
-  { _id: 'dept-bio', name: 'Biological Sciences Department' },
-  { _id: 'dept-phys', name: 'Physical Sciences Department' },
-  { _id: 'dept-math', name: 'Mathematics & Statistics Department' },
-  { _id: 'dept-eng', name: 'English Language & Literature Department' },
-  { _id: 'dept-urdu', name: 'Urdu & Islamic Studies Department' },
-  { _id: 'dept-pst', name: 'Pakistan Studies & Social Sciences Department' },
-  { _id: 'dept-psych', name: 'Psychology Department' },
-  { _id: 'dept-comm', name: 'Commerce & Business Studies Department' },
-  { _id: 'dept-arts', name: 'Graphic Designing & Creative Arts Department' },
-  { _id: 'dept-admin', name: 'Administration' },
-  { _id: 'dept-finance', name: 'Finance' },
-  { _id: 'dept-tech', name: 'Technical & Vocational Education Department' },
-];
-
-const DEFAULT_DESIGNATIONS = [
-  { _id: 'desig-principal', name: 'Principal' },
-  { _id: 'desig-vp', name: 'Vice Principal' },
-  { _id: 'desig-hod', name: 'Head of Department (HOD)' },
-  { _id: 'desig-lecturer', name: 'Lecturer' },
-  { _id: 'desig-snr-fac', name: 'Senior Faculty' },
-  { _id: 'desig-teacher', name: 'Teacher' },
-  { _id: 'desig-accountant', name: 'Accountant' },
-  { _id: 'desig-admin-off', name: 'Admin Officer' },
-  { _id: 'desig-it-coord', name: 'IT Coordinator' },
-  { _id: 'desig-librarian', name: 'Librarian' },
-  { _id: 'desig-lab-asst', name: 'Lab Assistant' },
-  { _id: 'desig-clerk', name: 'Clerk' },
-  { _id: 'desig-receptionist', name: 'Receptionist' },
-];
+const toIsoDateInput = (val) => {
+  if (!val) return '';
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const dmy = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  return '';
+};
 
 const EMPTY = {
   staffNo: '', 
@@ -117,17 +87,6 @@ const EMPTY = {
   cnic: ''
 };
 
-function extractArray(res) {
-  if (!res) return [];
-  if (Array.isArray(res)) return res;
-  if (Array.isArray(res?.data)) return res.data;
-  if (Array.isArray(res?.data?.data)) return res.data.data;
-  if (Array.isArray(res?.value)) return res.value;
-  if (Array.isArray(res?.value?.data)) return res.value.data;
-  if (Array.isArray(res?.value?.data?.data)) return res.value.data.data;
-  return [];
-}
-
 function formatFileSize(bytes) {
   if (!bytes) return '0 B';
   const k = 1024;
@@ -136,13 +95,17 @@ function formatFileSize(bytes) {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
 }
 
-export default function AddStaffPage() {
+function AddStaffContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams.get('edit') || '';
   const [activeTab, setActiveTab] = useState('basic');
   const [formData, setFormData] = useState(EMPTY);
   const [designations, setDesignations] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [photo, setPhoto] = useState(null);
+  const [existingPhoto, setExistingPhoto] = useState(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
 
   // Document Uploads State (All Optional)
@@ -157,6 +120,7 @@ export default function AddStaffPage() {
   const cnicBackRef = useRef(null);
   const cvRef = useRef(null);
   const degreeRef = useRef(null);
+  const loadedEditIdRef = useRef('');
 
   const fetchStaffNoAndDropdowns = async () => {
     try {
@@ -167,27 +131,29 @@ export default function AddStaffPage() {
         api.get('/staff?limit=500')
       ]);
 
-      // 1. Auto-assign Staff Number (PRCS sequence)
-      let assignedNo = '';
-      if (nextNoRes.status === 'fulfilled' && nextNoRes.value?.nextStaffNo) {
-        assignedNo = nextNoRes.value.nextStaffNo;
-      } else if (stRes.status === 'fulfilled') {
-        const staffList = extractArray(stRes.value);
-        let maxNum = 0;
-        staffList.forEach(s => {
-          const str = String(s.staffNo || '').trim();
-          const m = str.match(/PRCS(\d+)/i) || str.match(/(\d+)/);
-          if (m) {
-            const num = parseInt(m[1], 10);
-            if (num > maxNum) maxNum = num;
-          }
-        });
-        assignedNo = `PRCS${String(maxNum + 1).padStart(4, '0')}`;
-      } else {
-        assignedNo = 'PRCS0001';
-      }
+      // 1. Auto-assign Staff Number (PRCS sequence) when creating new staff
+      if (!editId) {
+        let assignedNo = '';
+        if (nextNoRes.status === 'fulfilled' && nextNoRes.value?.nextStaffNo) {
+          assignedNo = nextNoRes.value.nextStaffNo;
+        } else if (stRes.status === 'fulfilled') {
+          const staffList = extractArray(stRes.value);
+          let maxNum = 0;
+          staffList.forEach(s => {
+            const str = String(s.staffNo || '').trim();
+            const m = str.match(/PRCS(\d+)/i) || str.match(/(\d+)/);
+            if (m) {
+              const num = parseInt(m[1], 10);
+              if (num > maxNum) maxNum = num;
+            }
+          });
+          assignedNo = `PRCS${String(maxNum + 1).padStart(4, '0')}`;
+        } else {
+          assignedNo = 'PRCS0001';
+        }
 
-      setFormData(f => ({ ...f, staffNo: f.staffNo || assignedNo }));
+        setFormData(f => ({ ...f, staffNo: f.staffNo || assignedNo }));
+      }
 
       // 2. Fetch & merge Departments
       let fetchedDepts = [];
@@ -227,6 +193,61 @@ export default function AddStaffPage() {
       });
       setDesignations(mergedDesigs);
 
+      // 4. Load existing staff record once per editId so focus events never discard unsaved changes
+      if (editId && loadedEditIdRef.current !== editId) {
+        loadedEditIdRef.current = editId;
+        setLoadingEdit(true);
+        try {
+          const staffRes = await api.get(`/staff/${editId}`);
+          const st = staffRes?.data?.data || staffRes?.data || (staffRes?._id ? staffRes : null);
+          if (st) {
+            const matchedDept = findHrEntityMatch(mergedDepts, st.departmentId, st.department);
+            const matchedDesig = findHrEntityMatch(mergedDesigs, st.designationId, st.designation);
+            setFormData({
+              staffNo: st.staffNo || '',
+              role: st.role || 'Teacher',
+              departmentId: matchedDept ? String(matchedDept._id || matchedDept.id) : (st.departmentId || ''),
+              department: matchedDept ? matchedDept.name : (st.department || ''),
+              designationId: matchedDesig ? String(matchedDesig._id || matchedDesig.id) : (st.designationId || ''),
+              designation: matchedDesig ? matchedDesig.name : (st.designation || ''),
+              firstName: st.firstName || '',
+              lastName: st.lastName || '',
+              fatherName: st.fatherName || '',
+              email: st.email || '',
+              gender: st.gender || 'Male',
+              dateOfBirth: toIsoDateInput(st.dateOfBirth || st.dob),
+              dateOfJoining: toIsoDateInput(st.dateOfJoining || st.joiningDate || st.joinDate) || TODAY,
+              mobile: st.mobile || st.phone || '',
+              maritalStatus: st.maritalStatus || 'Single',
+              emergencyMobile: st.emergencyMobile || '',
+              currentAddress: st.currentAddress || '',
+              permanentAddress: st.permanentAddress || '',
+              qualifications: st.qualifications || '',
+              experience: st.experience || '',
+              basicSalary: st.basicSalary ?? st.salary ?? '',
+              allowances: st.allowances ?? '',
+              deductions: st.deductions ?? '',
+              bankName: st.bankName || '',
+              accountNo: st.accountNo || '',
+              accountName: st.accountName || '',
+              branchName: st.branchName || '',
+              ifscCode: st.ifscCode || '',
+              facebook: st.facebook || '',
+              twitter: st.twitter || '',
+              linkedin: st.linkedin || '',
+              instagram: st.instagram || '',
+              cnic: st.cnic || ''
+            });
+            const rawImg = st.photo || st.staffPhoto || '';
+            if (rawImg) setExistingPhoto(getPhotoUrl(rawImg));
+          }
+        } catch (editErr) {
+          console.error('Failed to load staff for edit:', editErr);
+        } finally {
+          setLoadingEdit(false);
+        }
+      }
+
     } catch (err) {
       console.error('Fetch staff initial error:', err);
     }
@@ -236,7 +257,7 @@ export default function AddStaffPage() {
     fetchStaffNoAndDropdowns();
     window.addEventListener('focus', fetchStaffNoAndDropdowns);
     return () => window.removeEventListener('focus', fetchStaffNoAndDropdowns);
-  }, []);
+  }, [editId]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -301,12 +322,12 @@ export default function AddStaffPage() {
       const fullName = `${formData.firstName || ''} ${formData.lastName || ''}`.trim();
       if (fullName) data.append('name', fullName);
 
-      const res = await api.post('/staff', data, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      const res = editId
+        ? await api.put(`/staff/${editId}`, data, { headers: { 'Content-Type': 'multipart/form-data' } })
+        : await api.post('/staff', data, { headers: { 'Content-Type': 'multipart/form-data' } });
       
       if (res?.success) {
-        alert("Staff member saved successfully!");
+        alert(editId ? "Staff member updated successfully!" : "Staff member saved successfully!");
         router.push('/dashboard/hr/staff-directory');
       } else {
         alert(res?.message || "Failed to save staff record.");
@@ -323,7 +344,7 @@ export default function AddStaffPage() {
         <div className="flex items-center gap-2 text-sm text-zinc-500">
           <span>Dashboard</span> <ChevronRight size={14} /> 
           <span>Human Resource</span> <ChevronRight size={14} /> 
-          <span className="text-zinc-800 font-semibold">Add Staff</span>
+          <span className="text-zinc-800 font-semibold">{editId ? 'Edit Staff' : 'Add Staff'}</span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -364,11 +385,16 @@ export default function AddStaffPage() {
 
         {/* Main Form */}
         <div className="xl:col-span-3">
-          <CrudForm title="Staff Member Information" buttonText="Save Staff Record" onSubmit={handleSubmit}>
+          <CrudForm
+            title={editId ? "Edit Staff Member Information" : "Staff Member Information"}
+            buttonText={editId ? "Update Staff Record" : "Save Staff Record"}
+            isLoading={loadingEdit}
+            onSubmit={handleSubmit}
+          >
             {/* BASIC INFO */}
             <div className={activeTab === 'basic' ? 'block space-y-6' : 'hidden'}>
               <div>
-                <ImageUpload label="Staff Photo" onUpload={(file) => setPhoto(file)} />
+                <ImageUpload label="Staff Photo" currentImage={existingPhoto} onUpload={(file) => setPhoto(file)} />
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -737,5 +763,13 @@ export default function AddStaffPage() {
         availableDesignations={designations}
       />
     </div>
+  );
+}
+
+export default function AddStaffPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-zinc-500">Loading staff form...</div>}>
+      <AddStaffContent />
+    </Suspense>
   );
 }
