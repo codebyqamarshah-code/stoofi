@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import { Student, Staff } from '@/lib/models';
+import { enrichStudentsWithLiveSession } from '@/lib/liveSession.service';
 
 function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -89,28 +90,33 @@ export async function GET(req, { params }) {
 
     // 5. If found as a student, return officially verified student details
     if (student) {
-      const fullName = student.name || `${student.firstName || ''} ${student.lastName || ''}`.trim() || 'Verified Student';
+      const [enriched] = await enrichStudentsWithLiveSession([student]);
+      const st = enriched || student;
+      const fullName = st.name || `${st.firstName || ''} ${st.lastName || ''}`.trim() || 'Verified Student';
       return NextResponse.json({
         success: true,
         verified: true,
         college: 'Pak Royal College Sharaqpur',
         data: {
-          _id: student._id,
-          firstName: student.firstName,
-          lastName: student.lastName,
+          _id: st._id,
+          firstName: st.firstName,
+          lastName: st.lastName,
           name: fullName,
-          admissionNo: student.admissionNo,
-          rollNo: student.rollNo,
-          className: student.className,
-          section: student.section,
-          academicYear: student.academicYear,
-          fatherName: student.fatherName,
-          gender: student.gender,
-          dob: student.dob,
-          joiningDate: student.joiningDate || student.admissionDate,
-          cnic: student.cnic || student.bForm,
-          photo: student.studentPhoto || student.photo || '',
-          status: student.status || 'Active',
+          admissionNo: st.admissionNo,
+          rollNo: st.rollNo,
+          className: st.className,
+          section: st.section,
+          academicYear: st.academicYear,
+          sessionName: st.sessionName,
+          sessionStartDate: st.sessionStartDate,
+          sessionEndDate: st.sessionEndDate,
+          fatherName: st.fatherName,
+          gender: st.gender,
+          dob: st.dob,
+          joiningDate: st.joiningDate || st.admissionDate,
+          cnic: st.cnic || st.bForm,
+          photo: st.studentPhoto || st.photo || '',
+          status: st.status || 'Active',
           isStaff: false
         }
       });

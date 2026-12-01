@@ -33,7 +33,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass } from '@/lib/academicUtils';
+import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass, getSessionRangeInfo } from '@/lib/academicUtils';
 import api from '@/services/api';
 import { downloadIdCardPDF, downloadBatchIdCardsPDF } from '@/lib/idCardPdf';
 import { formatDateDMY, getPublicVerificationUrl, formatStudentRollNo, getPhotoUrl } from '@/lib/utils';
@@ -499,6 +499,7 @@ export default function BulkPrintIdCardPage() {
                   {showDob && (
                     <div className="flex justify-between items-center"><span className="text-zinc-500 font-medium">DOB:</span><span className="text-zinc-800 font-medium">{dob}</span></div>
                   )}
+                  <div className="flex justify-between items-center"><span className="text-zinc-500 font-medium">Session:</span><span className="font-bold text-emerald-900 truncate max-w-[140px]">{getSessionRangeInfo(rec).rangeText}</span></div>
                   {showFatherName && fatherName && (
                     <div className="flex justify-between items-center"><span className="text-zinc-500 font-medium">Guardian:</span><span className="font-bold text-zinc-900 truncate max-w-[130px]">{fatherName}</span></div>
                   )}
@@ -653,6 +654,7 @@ export default function BulkPrintIdCardPage() {
                   {showDob && (
                     <div className="flex justify-between items-center"><span className="text-zinc-500 font-medium">DOB:</span><span className="text-zinc-800 font-medium">{dob}</span></div>
                   )}
+                  <div className="flex justify-between items-center"><span className="text-zinc-500 font-medium">Session:</span><span className="font-bold text-purple-900 truncate max-w-[140px]">{getSessionRangeInfo(rec).rangeText}</span></div>
                   {showFatherName && fatherName && (
                     <div className="flex justify-between items-center"><span className="text-zinc-500 font-medium">Guardian:</span><span className="font-bold text-zinc-900 truncate max-w-[130px]">{fatherName}</span></div>
                   )}
@@ -791,6 +793,7 @@ export default function BulkPrintIdCardPage() {
                   {showDob && (
                     <div className="flex justify-between items-center"><span className="text-zinc-400 font-medium">DOB:</span><span className="text-zinc-300 font-medium">{dob}</span></div>
                   )}
+                  <div className="flex justify-between items-center"><span className="text-zinc-400 font-medium">Session:</span><span className="font-bold text-emerald-300 truncate max-w-[140px]">{getSessionRangeInfo(rec).rangeText}</span></div>
                   {showFatherName && fatherName && (
                     <div className="flex justify-between items-center"><span className="text-zinc-400 font-medium">Guardian:</span><span className="font-bold text-zinc-200 truncate max-w-[130px]">{fatherName}</span></div>
                   )}
@@ -929,6 +932,7 @@ export default function BulkPrintIdCardPage() {
                 {showDob && (
                   <div className="flex justify-between items-center"><span className="text-zinc-600 font-medium">DOB:</span><span className="text-zinc-800 font-medium">{dob}</span></div>
                 )}
+                <div className="flex justify-between items-center"><span className="text-zinc-600 font-medium">Session:</span><span className="font-bold text-rose-900 truncate max-w-[140px]">{getSessionRangeInfo(rec).rangeText}</span></div>
                 {showFatherName && fatherName && (
                   <div className="flex justify-between items-center"><span className="text-zinc-600 font-medium">Guardian:</span><span className="font-bold text-zinc-950 truncate max-w-[130px]">{fatherName}</span></div>
                 )}
@@ -1378,9 +1382,14 @@ export default function BulkPrintIdCardPage() {
                       </td>
                       <td className="py-3 px-4 text-zinc-700">
                         {role === 'Student' ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-zinc-100 text-zinc-800">
-                            {rec.className || 'â€”'} {rec.section ? `(${rec.section})` : ''}
-                          </span>
+                          <div>
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-zinc-100 text-zinc-800">
+                              {rec.className || 'â€”'} {rec.section ? `(${rec.section})` : ''}
+                            </span>
+                            <div className="text-[10px] text-zinc-500 mt-0.5 font-medium">
+                              Session: {getSessionRangeInfo(rec).rangeText}
+                            </div>
+                          </div>
                         ) : (
                           <span>{rec.department || 'Academics'}</span>
                         )}

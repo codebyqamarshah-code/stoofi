@@ -60,6 +60,8 @@ export async function POST(req) {
       campusId, 
       affiliationId, 
       sessionId, 
+      sessionStartDate,
+      sessionEndDate,
       curriculumVersion, 
       seatCapacity, 
       admissionStartDate, 
@@ -72,6 +74,12 @@ export async function POST(req) {
 
     if (!programId || !affiliationId) {
       return NextResponse.json({ success: false, message: 'Program and Affiliation are required.' }, { status: 400 });
+    }
+
+    const startStr = sessionStartDate ? String(sessionStartDate).trim() : '';
+    const endStr = sessionEndDate ? String(sessionEndDate).trim() : '';
+    if (startStr && endStr && startStr > endStr) {
+      return NextResponse.json({ success: false, message: 'Session Start date must be before Session End date.' }, { status: 400 });
     }
 
     const [prog, aff, camp, sess] = await Promise.all([
@@ -91,8 +99,16 @@ export async function POST(req) {
       }, { status: 400 });
     }
 
-    const sessionYear = sess?.year || new Date().getFullYear();
-    const title = `${prog.name} — ${sess?.name || sessionYear} (${aff.name})`;
+    const resolvedStartDate = startStr || sess?.startDate || '';
+    const resolvedEndDate = endStr || sess?.endDate || '';
+    if (resolvedStartDate && resolvedEndDate && resolvedStartDate > resolvedEndDate) {
+      return NextResponse.json({ success: false, message: 'Session Start date must be before Session End date.' }, { status: 400 });
+    }
+
+    const parsedStartYear = resolvedStartDate.match(/^(\d{4})/)?.[1];
+    const sessionYear = sess?.year || (parsedStartYear ? parseInt(parsedStartYear, 10) : new Date().getFullYear());
+    const sessionName = sess?.name || (resolvedStartDate && resolvedEndDate ? `${resolvedStartDate.slice(0, 4)}-${resolvedEndDate.slice(0, 4)}` : `${sessionYear}-${sessionYear + 2}`);
+    const title = `${prog.name} — ${sessionName} (${aff.name})`;
 
     const offering = await ProgramOffering.create({
       title,
@@ -106,8 +122,10 @@ export async function POST(req) {
       affiliationId: aff._id,
       affiliationName: aff.name,
       sessionId: sess?._id,
-      sessionName: sess?.name || `${sessionYear}-${sessionYear + 2}`,
+      sessionName,
       sessionYear,
+      sessionStartDate: resolvedStartDate,
+      sessionEndDate: resolvedEndDate,
       curriculumVersion: curriculumVersion || 'Standard v1.0',
       duration: prog.defaultDuration,
       academicPattern: prog.academicPattern,

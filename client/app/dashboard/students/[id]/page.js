@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import api from '@/services/api';
 import { exportToExcel } from '@/lib/exportUtils';
 import { getPhotoUrl, formatDateDMY } from '@/lib/utils';
+import { getSessionRangeInfo } from '@/lib/academicUtils';
 import StudentAvatar from '@/components/student/StudentAvatar';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -536,8 +537,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
                       <span className="font-mono font-bold text-zinc-800">{enr.rollNumber || student.rollNo}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-zinc-400 block">Session / Year</span>
-                      <span className="font-medium text-zinc-800">{enr.academicYear || student.academicYear}</span>
+                      <span className="text-[10px] uppercase font-bold text-zinc-400 block">Session / Start – End</span>
+                      <span className="font-medium text-zinc-800">{getSessionRangeInfo({
+                        sessionName: enr.sessionName || student.sessionName,
+                        academicYear: enr.academicYear || student.academicYear,
+                        sessionStartDate: enr.sessionStartDate || student.sessionStartDate,
+                        sessionEndDate: enr.sessionEndDate || student.sessionEndDate
+                      }).rangeText}</span>
                     </div>
                     <div>
                       <span className="text-[10px] uppercase font-bold text-zinc-400 block">Section / Shift</span>

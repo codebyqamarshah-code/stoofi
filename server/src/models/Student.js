@@ -5,6 +5,9 @@ const schema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   // Personal Info
   academicYear: { type: String, default: () => `${new Date().getFullYear()}` },
+  sessionName: { type: String, default: '' },
+  sessionStartDate: { type: String, default: '' },
+  sessionEndDate: { type: String, default: '' },
   // Academic session (start and end year) – max 2 years
   academicSession: {
     startYear: { type: Number, required: true },

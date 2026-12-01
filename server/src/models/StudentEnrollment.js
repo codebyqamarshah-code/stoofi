@@ -22,6 +22,8 @@ const schema = new mongoose.Schema({
   campusName: { type: String, default: 'Main Campus - Sharaqpur Sharif' },
   affiliationName: { type: String, default: '' },
   sessionName: { type: String, default: '' },
+  sessionStartDate: { type: String, default: '' },
+  sessionEndDate: { type: String, default: '' },
   batchName: { type: String, default: '' },
   sectionName: { type: String, default: 'A' },
   shift: { type: String, enum: ['Morning', 'Evening', 'Weekend'], default: 'Morning' },

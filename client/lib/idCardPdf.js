@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { PAK_ROYAL_COLLEGE_LOGO } from './pakRoyalCollegeLogo.js';
 import { PAK_ROYAL_SIGNATURE_GOLD } from './signatureImage.js';
 import { formatDateDMY, getPublicVerificationUrl, formatStudentRollNo, getPhotoUrl } from './utils.js';
+import { getSessionRangeInfo } from './academicUtils.js';
 
 /**
  * Generates an official, printable ID Card PDF (Standard CR80 54mm x 86mm badge format)
@@ -315,29 +316,31 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
 
     // Details Grid Box
     const boxY = badgeY + badgeH + 1.8; // 59.4
-    const boxH = 16.5;
+    const boxH = 18.8;
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.setLineWidth(0.3);
     doc.roundedRect(3.5, boxY, width - 7, boxH, 2, 2, 'FD');
 
-    doc.setFontSize(5);
-    let y = boxY + 3.1;
+    doc.setFontSize(4.9);
+    let y = boxY + 2.8;
     const addRow = (label, val, valColor = [15, 23, 42]) => {
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(100, 116, 139);
       doc.text(label, 5.5, y);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(valColor[0], valColor[1], valColor[2]);
-      doc.text(String(val).slice(0, 22), width - 5.5, y, { align: 'right' });
-      y += 3.1;
+      doc.text(String(val).slice(0, 26), width - 5.5, y, { align: 'right' });
+      y += 2.75;
     };
 
     if (role === 'Student') {
+      const sessionInfo = getSessionRangeInfo(rec);
       addRow('ID No:', admNo);
       addRow('Class & Sec:', `${className} (${section})`, [primaryR, primaryG, primaryB]);
       addRow('Roll Number:', rollNo);
       addRow('DOB:', dob);
+      addRow('Session:', sessionInfo.rangeText);
       if (fatherName) addRow('Guardian:', fatherName);
     } else {
       addRow('Staff ID:', admNo);
@@ -381,7 +384,8 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
 
     const formattedRoll = formatStudentRollNo(rollNo);
     const displayClass = `${className} ${section ? `(${String(section).replace(/^Section\s*/i, '')})` : ''}`.trim();
-    const sessionYear = rec.academicYear || '2026–2027';
+    const sessionInfo = getSessionRangeInfo(rec);
+    const sessionYear = sessionInfo.rangeText;
 
     // ────────────────────────────────────────────────────────
     // PAGE 1: FRONT SIDE
@@ -545,9 +549,10 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
 
     // Roll No & Session Info Box
     const boxX = rightX;
-    const boxY = 38.8;
+    const boxY = 38.4;
     const boxW = width - 34.0;
-    const boxH = 7.5;
+    const boxH = 8.2;
+    const dividerX = boxX + boxW * 0.42;
 
     doc.setFillColor(237, 242, 247);
     doc.roundedRect(boxX, boxY, boxW, boxH, 1.5, 1.5, 'F');
@@ -559,26 +564,32 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(3.4);
     doc.setTextColor(slateR, slateG, slateB);
-    doc.text('ROLL NO.', boxX + 2.5, boxY + 3.0);
+    doc.text('ROLL NO.', boxX + 2.5, boxY + 2.8);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(5.4);
     doc.setTextColor(navyR, navyG, navyB);
-    doc.text(formattedRoll, boxX + 2.5, boxY + 6.2);
+    doc.text(formattedRoll, boxX + 2.5, boxY + 6.3);
 
-    // Center divider inside capsule
+    // Divider inside capsule
     doc.setDrawColor(203, 213, 225);
     doc.setLineWidth(0.3);
-    doc.line(boxX + boxW / 2, boxY + 1.2, boxX + boxW / 2, boxY + boxH - 1.2);
+    doc.line(dividerX, boxY + 1.2, dividerX, boxY + boxH - 1.2);
 
     // Right inside capsule: SESSION
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(3.4);
+    doc.setFontSize(3.2);
     doc.setTextColor(slateR, slateG, slateB);
-    doc.text('SESSION', boxX + boxW / 2 + 2.5, boxY + 3.0);
+    doc.text(sessionInfo.hasDates ? 'SESSION (START / END)' : 'SESSION', dividerX + 2.2, boxY + 2.3);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.4);
     doc.setTextColor(navyR, navyG, navyB);
-    doc.text(sessionYear, boxX + boxW / 2 + 2.5, boxY + 6.2);
+    if (sessionInfo.hasDates) {
+      doc.setFontSize(4.2);
+      doc.text(`Start: ${sessionInfo.startDisplay || '—'}`, dividerX + 2.2, boxY + 4.8);
+      doc.text(`End: ${sessionInfo.endDisplay || '—'}`, dividerX + 2.2, boxY + 7.2);
+    } else {
+      doc.setFontSize(5.4);
+      doc.text(sessionYear, dividerX + 2.2, boxY + 6.3);
+    }
 
     // Footer Bar (Front)
     const footerY = height - 6.5;

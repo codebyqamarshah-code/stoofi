@@ -14,6 +14,8 @@ const schema = new mongoose.Schema({
   sessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession' },
   sessionName: { type: String, default: '2026-2028' },
   sessionYear: { type: Number, default: 2026 },
+  sessionStartDate: { type: String, default: '' },
+  sessionEndDate: { type: String, default: '' },
   curriculumVersion: { type: String, default: 'Scheme 2026 v1.0' },
   duration: { type: String, default: '2 Years' },
   academicPattern: { type: String, default: 'Annual' },

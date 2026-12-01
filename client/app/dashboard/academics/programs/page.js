@@ -31,7 +31,8 @@ import {
   AFFILIATION_ORGANIZATION_TYPES,
   AFFILIATION_AUTHORIZATION_STATUSES,
   ACTIVE_AFFILIATION_STATUSES,
-  buildAffiliationPayload
+  buildAffiliationPayload,
+  getSessionRangeInfo
 } from '@/lib/academicUtils';
 
 function ModalErrorAlert({ message }) {
@@ -109,6 +110,8 @@ function AcademicProgramsPage() {
     campusId: '',
     affiliationId: '',
     sessionId: '',
+    sessionStartDate: '',
+    sessionEndDate: '',
     curriculumVersion: 'Standard 2026 v1.0',
     seatCapacity: 60,
     admissionStartDate: '',
@@ -229,12 +232,15 @@ function AcademicProgramsPage() {
         const campId = item.campusId?._id ? String(item.campusId._id) : (typeof item.campusId === 'string' ? item.campusId : '');
         const affId = item.affiliationId?._id ? String(item.affiliationId._id) : (typeof item.affiliationId === 'string' ? item.affiliationId : '');
         const sessId = item.sessionId?._id ? String(item.sessionId._id) : (typeof item.sessionId === 'string' ? item.sessionId : '');
+        const matchedSess = Array.isArray(sessions) ? sessions.find(s => String(s?._id) === sessId) : null;
 
         setOfferingForm({
           programId: progId,
           campusId: campId,
           affiliationId: affId,
           sessionId: sessId,
+          sessionStartDate: item.sessionStartDate || item.sessionId?.startDate || matchedSess?.startDate || '',
+          sessionEndDate: item.sessionEndDate || item.sessionId?.endDate || matchedSess?.endDate || '',
           curriculumVersion: item.curriculumVersion || 'Standard 2026 v1.0',
           seatCapacity: item.seatCapacity || 60,
           admissionStartDate: item.admissionStartDate || '',
@@ -256,6 +262,7 @@ function AcademicProgramsPage() {
       } else {
         setEditingItem(null);
         const curSess = Array.isArray(sessions) ? sessions.find(s => s && s.isCurrent) : null;
+        const defaultSess = curSess || (Array.isArray(sessions) && sessions[0]) || null;
         const defaultAff = Array.isArray(affiliations)
           ? (affiliations.find(a => ACTIVE_AFFILIATION_STATUSES.includes(a?.authorizationStatus)) || affiliations[0])
           : null;
@@ -263,7 +270,9 @@ function AcademicProgramsPage() {
           programId: Array.isArray(programs) && programs[0]?._id ? String(programs[0]._id) : '',
           campusId: Array.isArray(campuses) && campuses[0]?._id ? String(campuses[0]._id) : '',
           affiliationId: defaultAff?._id ? String(defaultAff._id) : '',
-          sessionId: curSess?._id ? String(curSess._id) : (Array.isArray(sessions) && sessions[0]?._id ? String(sessions[0]._id) : ''),
+          sessionId: defaultSess?._id ? String(defaultSess._id) : '',
+          sessionStartDate: defaultSess?.startDate || '',
+          sessionEndDate: defaultSess?.endDate || '',
           curriculumVersion: 'Standard 2026 v1.0',
           seatCapacity: 60,
           admissionStartDate: '',
@@ -414,6 +423,14 @@ function AcademicProgramsPage() {
 
   const handleSaveOffering = async (e) => {
     e.preventDefault();
+    setModalError('');
+    if (offeringForm.sessionStartDate && offeringForm.sessionEndDate && offeringForm.sessionStartDate > offeringForm.sessionEndDate) {
+      const msg = 'Session Start date must be before Session End date.';
+      setModalError(msg);
+      showMsg('error', msg);
+      return;
+    }
+
     try {
       setActionLoading(true);
       const customFeesTotal = (offeringForm.feePlan?.customFees || []).reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
@@ -452,12 +469,12 @@ function AcademicProgramsPage() {
     }
   };
 
-  const handleDeleteOffering = async (id, title) => {
-    if (!confirm(`Are you sure you want to delete offering "${title}"?`)) return;
+  const executeDelete = async (confirmText, deleteFn, successMessage) => {
+    if (!confirm(confirmText)) return;
     try {
       setActionLoading(true);
-      await academicApi.deleteOffering(id);
-      showMsg('success', 'Offering deleted successfully.');
+      await deleteFn();
+      showMsg('success', successMessage);
       loadAllData();
     } catch (err) {
       showMsg('error', err?.response?.data?.message || err.message || 'Delete failed.');
@@ -465,6 +482,15 @@ function AcademicProgramsPage() {
       setActionLoading(false);
     }
   };
+
+  const handleDeleteOffering = (id, title) =>
+    executeDelete(`Are you sure you want to delete offering "${title}"?`, () => academicApi.deleteOffering(id), 'Offering deleted successfully.');
+
+  const handleDeleteProgram = (id, name) =>
+    executeDelete(`Are you sure you want to delete program "${name}"?`, () => academicApi.deleteProgram(id), 'Program deleted successfully.');
+
+  const handleDeleteCategory = (id, name) =>
+    executeDelete(`Are you sure you want to delete category "${name}"?`, () => academicApi.deleteCategory(id), 'Category deleted successfully.');
 
   // Program Modal
   const openProgramModal = (item = null) => {
@@ -655,19 +681,8 @@ function AcademicProgramsPage() {
     }
   };
 
-  const handleDeleteAffiliation = async (id, name) => {
-    if (!confirm(`Are you sure you want to delete affiliation "${name}"?`)) return;
-    try {
-      setActionLoading(true);
-      await academicApi.deleteAffiliation(id);
-      showMsg('success', 'Affiliation deleted successfully.');
-      loadAllData();
-    } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Delete failed.');
-    } finally {
-      setActionLoading(false);
-    }
-  };
+  const handleDeleteAffiliation = (id, name) =>
+    executeDelete(`Are you sure you want to delete affiliation "${name}"?`, () => academicApi.deleteAffiliation(id), 'Affiliation deleted successfully.');
 
   // Safe Arrays for defensive rendering
   const safeOfferings = Array.isArray(offerings) ? offerings : [];
@@ -912,6 +927,12 @@ function AcademicProgramsPage() {
                           <span className="text-zinc-500">Session & Campus:</span>
                           <span className="font-bold text-zinc-950">{off.sessionName} · {off.campusName || 'Main Campus'}</span>
                         </div>
+                        {(off.sessionStartDate || off.sessionEndDate || off.sessionId?.startDate || off.sessionId?.endDate) && (
+                          <div className="flex items-center justify-between text-zinc-700 font-medium">
+                            <span className="text-zinc-500">Session Dates:</span>
+                            <span className="font-mono font-bold text-[#084A86]">{getSessionRangeInfo(off).rangeText}</span>
+                          </div>
+                        )}
                         <div className="flex items-center justify-between text-zinc-700 font-medium">
                           <span className="text-zinc-500">Est. Total Fee:</span>
                           <span className="font-black text-emerald-700">Rs. {Number(off.feePlan?.totalEstimate || 0).toLocaleString()}</span>
@@ -984,7 +1005,13 @@ function AcademicProgramsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
-                {safePrograms.map(p => (
+                {safePrograms.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-xs text-zinc-500 font-semibold">
+                      No academic programs found. Click &quot;Add Program&quot; to create one.
+                    </td>
+                  </tr>
+                ) : safePrograms.map(p => (
                   <tr key={p._id} className="hover:bg-zinc-50/70 transition-colors">
                     <td className="px-4 py-3.5 font-bold text-zinc-950">
                       {p.name}
@@ -1001,14 +1028,24 @@ function AcademicProgramsPage() {
                         {p.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 text-right space-x-1">
-                      <button
-                        onClick={() => openProgramModal(p)}
-                        className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700"
-                        title="Edit"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <button
+                          onClick={() => openProgramModal(p)}
+                          className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+                          title="Edit"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteProgram(p._id, p.name)}
+                          disabled={actionLoading}
+                          className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-600 cursor-pointer disabled:opacity-50"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1044,7 +1081,13 @@ function AcademicProgramsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
-                {safeCategories.map(c => (
+                {safeCategories.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-xs text-zinc-500 font-semibold">
+                      No academic categories found. Click &quot;Add Category&quot; to create one.
+                    </td>
+                  </tr>
+                ) : safeCategories.map(c => (
                   <tr key={c._id} className="hover:bg-zinc-50/70 transition-colors">
                     <td className="px-4 py-3.5 font-bold text-zinc-950">{c.name}</td>
                     <td className="px-4 py-3.5 font-mono font-bold text-[#084A86]">{c.code}</td>
@@ -1056,13 +1099,23 @@ function AcademicProgramsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3.5 text-right">
-                      <button
-                        onClick={() => openCategoryModal(c)}
-                        className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700"
-                        title="Edit"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <button
+                          onClick={() => openCategoryModal(c)}
+                          className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+                          title="Edit"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteCategory(c._id, c.name)}
+                          disabled={actionLoading}
+                          className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-600 cursor-pointer disabled:opacity-50"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1239,7 +1292,16 @@ function AcademicProgramsPage() {
                   <label className="block text-xs font-bold text-zinc-900 mb-1">Academic Session *</label>
                   <select
                     value={offeringForm.sessionId}
-                    onChange={e => setOfferingForm(prev => ({ ...prev, sessionId: e.target.value }))}
+                    onChange={e => {
+                      const nextSessId = e.target.value;
+                      const matched = safeSessions.find(s => String(s._id) === nextSessId);
+                      setOfferingForm(prev => ({
+                        ...prev,
+                        sessionId: nextSessId,
+                        sessionStartDate: matched?.startDate || prev.sessionStartDate || '',
+                        sessionEndDate: matched?.endDate || prev.sessionEndDate || ''
+                      }));
+                    }}
                     required
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
                   >
@@ -1248,6 +1310,29 @@ function AcademicProgramsPage() {
                       <option key={s._id} value={s._id}>{s.name} ({s.year}) {s.isCurrent ? '★ Current' : ''}</option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-900 mb-1">Session Start *</label>
+                  <input
+                    type="date"
+                    value={offeringForm.sessionStartDate}
+                    onChange={e => setOfferingForm(prev => ({ ...prev, sessionStartDate: e.target.value }))}
+                    required
+                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-zinc-900 mb-1">Session End *</label>
+                  <input
+                    type="date"
+                    value={offeringForm.sessionEndDate}
+                    onChange={e => setOfferingForm(prev => ({ ...prev, sessionEndDate: e.target.value }))}
+                    required
+                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
+                  />
                 </div>
               </div>
 

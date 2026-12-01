@@ -228,3 +228,68 @@ export function buildAffiliationPayload(body, { partial = false } = {}) {
 
   return { data: payload };
 }
+
+/**
+ * Formats an ISO (YYYY-MM-DD) or standard date string into DD/MM/YYYY for display.
+ */
+export function formatSessionDateDMY(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return '';
+    val = val.toISOString().slice(0, 10);
+  }
+  const str = String(val).trim();
+  if (!str) return '';
+
+  const isoMatch = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[3].padStart(2, '0')}/${isoMatch[2].padStart(2, '0')}/${isoMatch[1]}`;
+  }
+
+  const dmyMatch = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (dmyMatch) {
+    return `${dmyMatch[1].padStart(2, '0')}/${dmyMatch[2].padStart(2, '0')}/${dmyMatch[3]}`;
+  }
+
+  return str;
+}
+
+/**
+ * Resolves formatted Session Start, Session End, and fallback display text for ID cards & UI.
+ */
+export function getSessionRangeInfo(rec) {
+  if (!rec) {
+    return {
+      startRaw: '',
+      endRaw: '',
+      startDisplay: '',
+      endDisplay: '',
+      rangeText: '2026–2027',
+      hasDates: false
+    };
+  }
+
+  const startRaw = String(rec.sessionStartDate || rec.sessionId?.startDate || '').trim();
+  const endRaw = String(rec.sessionEndDate || rec.sessionId?.endDate || '').trim();
+  const startDisplay = formatSessionDateDMY(startRaw);
+  const endDisplay = formatSessionDateDMY(endRaw);
+  const fallback = String(rec.sessionName || rec.academicYear || '2026–2027').trim();
+
+  let rangeText = fallback;
+  if (startDisplay && endDisplay) {
+    rangeText = `${startDisplay} – ${endDisplay}`;
+  } else if (startDisplay) {
+    rangeText = `Start: ${startDisplay}`;
+  } else if (endDisplay) {
+    rangeText = `End: ${endDisplay}`;
+  }
+
+  return {
+    startRaw,
+    endRaw,
+    startDisplay,
+    endDisplay,
+    rangeText,
+    hasDates: Boolean(startDisplay || endDisplay)
+  };
+}

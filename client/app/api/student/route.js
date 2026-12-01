@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Student } from '@/lib/models';
 import { extractYear, generateAdmissionNumber, generateRollNumber } from '@/lib/admissionSequence.service';
+import { enrichStudentsWithLiveSession } from '@/lib/liveSession.service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -213,7 +214,7 @@ export async function GET(req) {
     let studentQuery = Student.find({ _id: { $in: pageIds } });
     if (isCompact) {
       studentQuery = studentQuery.select(
-        '_id admissionNo rollNo studentName name fullName firstName lastName className section fatherName status phone gender dob type monthlyFee admissionFee feeAdmission feeTuition feeTransport feeSecurity feeExam feeLab feeDiscountPercent feeDiscountAmount feeGross netPayable feeNetPayable feeCriteria feePeriodCount totalProgramFee totalSemesters semesterFee feePlan studentPhoto photo'
+        '_id admissionNo rollNo studentName name fullName firstName lastName className section fatherName status phone gender dob type academicYear sessionName sessionStartDate sessionEndDate monthlyFee admissionFee feeAdmission feeTuition feeTransport feeSecurity feeExam feeLab feeDiscountPercent feeDiscountAmount feeGross netPayable feeNetPayable feeCriteria feePeriodCount totalProgramFee totalSemesters semesterFee feePlan studentPhoto photo'
       );
     } else {
       // Exclude heavy multi-megabyte document uploads and extraneous family photos from list views
@@ -234,7 +235,7 @@ export async function GET(req) {
       }];
     }));
 
-    const students = pageIds
+    const baseStudents = pageIds
       .map(id => docMap.get(String(id)))
       .filter(Boolean)
       .map(st => ({
@@ -243,6 +244,8 @@ export async function GET(req) {
         admissionDate: cleanDateStr(st.admissionDate),
         joiningDate: cleanDateStr(st.joiningDate)
       }));
+
+    const students = await enrichStudentsWithLiveSession(baseStudents);
 
     return NextResponse.json({
       success: true,

@@ -34,7 +34,8 @@ export async function POST(req) {
     if (offeringId) {
       offering = await ProgramOffering.findById(offeringId)
         .populate('programId')
-        .populate('affiliationId');
+        .populate('affiliationId')
+        .populate('sessionId');
     }
 
     if (!offering && (body.programId || body.className || body.programName)) {
@@ -44,19 +45,21 @@ export async function POST(req) {
           ...(body.className ? [{ programName: { $regex: '^' + String(body.className).trim() + '$', $options: 'i' } }] : []),
           ...(body.programName ? [{ programName: { $regex: '^' + String(body.programName).trim() + '$', $options: 'i' } }] : [])
         ]
-      }).populate('programId').populate('affiliationId');
+      }).populate('programId').populate('affiliationId').populate('sessionId');
     }
 
     if (!offering) {
       offering = await ProgramOffering.findOne({ status: 'Approved' })
         .populate('programId')
-        .populate('affiliationId');
+        .populate('affiliationId')
+        .populate('sessionId');
     }
 
     if (!offering) {
       offering = await ProgramOffering.findOne()
         .populate('programId')
-        .populate('affiliationId');
+        .populate('affiliationId')
+        .populate('sessionId');
     }
 
     if (!offering) {
@@ -151,6 +154,10 @@ export async function POST(req) {
     const concessionAmount = parseFloat(incomingFee.concessionDiscount || body.concessionAmount || 0) || 0;
     const netPayable = incomingFee.netPayable !== undefined ? parseFloat(incomingFee.netPayable) || 0 : Math.max(0, totalFee - concessionAmount);
 
+    const resolvedSessionStart = offering.sessionStartDate || offering.sessionId?.startDate || '';
+    const resolvedSessionEnd = offering.sessionEndDate || offering.sessionId?.endDate || '';
+    const resolvedSessionName = offering.sessionName || offering.sessionId?.name || String(admissionYear);
+
     if (isExistingStudent && student) {
       if (body.studentPhoto || body.photo) {
         student.studentPhoto = body.studentPhoto || body.photo;
@@ -167,6 +174,9 @@ export async function POST(req) {
       student.admissionNo = officialAdmissionNo;
       student.rollNo = officialRollNo;
       student.academicYear = String(admissionYear);
+      student.sessionName = resolvedSessionName;
+      student.sessionStartDate = resolvedSessionStart;
+      student.sessionEndDate = resolvedSessionEnd;
 
       // Save fee plan directly on student
       student.feeCriteria = feeCriteria;
@@ -235,6 +245,9 @@ export async function POST(req) {
         admissionDate,
         joiningDate: body.joiningDate || admissionDate,
         academicYear: String(admissionYear),
+        sessionName: resolvedSessionName,
+        sessionStartDate: resolvedSessionStart,
+        sessionEndDate: resolvedSessionEnd,
         type: body.type || 'Regular',
         status: 'Active',
         cardTemplate: 'classic-navy',
@@ -286,7 +299,9 @@ export async function POST(req) {
       categoryName: offering.categoryName,
       campusName: offering.campusName,
       affiliationName: offering.affiliationName,
-      sessionName: offering.sessionName,
+      sessionName: resolvedSessionName,
+      sessionStartDate: resolvedSessionStart,
+      sessionEndDate: resolvedSessionEnd,
       batchName: batch?.name || 'Main Batch',
       sectionName,
       shift,

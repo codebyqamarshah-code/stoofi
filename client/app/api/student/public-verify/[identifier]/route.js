@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import { Student, Staff } from '@/lib/models';
 import { createHmacSignature } from '@/lib/jwt-secret';
+import { enrichStudentsWithLiveSession } from '@/lib/liveSession.service';
 
 function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -91,15 +92,17 @@ export async function GET(req, { params }) {
     // 5. If found as a student, return officially verified student details
     // PRIVACY ENFORCED: Sensitive PII (fatherName, CNIC, phone, address, fees, documents, mother details) are EXCLUDED
     if (student) {
-      const fullName = student.name || `${student.firstName || ''} ${student.lastName || ''}`.trim() || 'Verified Student';
+      const [enriched] = await enrichStudentsWithLiveSession([student]);
+      const st = enriched || student;
+      const fullName = st.name || `${st.firstName || ''} ${st.lastName || ''}`.trim() || 'Verified Student';
       
       // Cryptographically signed time-limited streaming photo URL (valid for 2 hours)
-      const hasPhoto = Boolean(student.photo || student.studentPhoto);
+      const hasPhoto = Boolean(st.photo || st.studentPhoto);
       let securePhotoUrl = null;
       if (hasPhoto) {
         const exp = Math.floor(Date.now() / 1000) + 7200; // 2-hour validity
-        const sig = createHmacSignature('student_photo', student._id, exp);
-        securePhotoUrl = `/api/student/${student._id}/photo?sig=${sig}&exp=${exp}`;
+        const sig = createHmacSignature('student_photo', st._id, exp);
+        securePhotoUrl = `/api/student/${st._id}/photo?sig=${sig}&exp=${exp}`;
       }
 
       return NextResponse.json({
@@ -107,17 +110,20 @@ export async function GET(req, { params }) {
         verified: true,
         college: 'Pak Royal College Sharaqpur',
         data: {
-          _id: student._id,
-          firstName: student.firstName,
-          lastName: student.lastName,
+          _id: st._id,
+          firstName: st.firstName,
+          lastName: st.lastName,
           name: fullName,
-          admissionNo: student.admissionNo,
-          rollNo: student.rollNo,
-          className: student.className,
-          section: student.section,
-          academicYear: student.academicYear,
+          admissionNo: st.admissionNo,
+          rollNo: st.rollNo,
+          className: st.className,
+          section: st.section,
+          academicYear: st.academicYear,
+          sessionName: st.sessionName,
+          sessionStartDate: st.sessionStartDate,
+          sessionEndDate: st.sessionEndDate,
           photo: securePhotoUrl,
-          status: student.status || 'Active',
+          status: st.status || 'Active',
           isStaff: false
         }
       });

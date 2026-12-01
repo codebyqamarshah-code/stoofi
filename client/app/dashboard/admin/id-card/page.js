@@ -48,7 +48,7 @@ import { getPublicVerificationUrl, formatStudentRollNo, getPhotoUrl, formatDateD
 import StudentAvatar from '@/components/student/StudentAvatar';
 import QRCode from 'qrcode';
 import { PakRoyalCardFront, PakRoyalCardBack, PakRoyalCardBoth } from '@/components/id-card/PakRoyalSmartCard';
-import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass } from '@/lib/academicUtils';
+import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass, getSessionRangeInfo } from '@/lib/academicUtils';
 
 // Dynamic Real Scannable Verification QR Code Component for Every ID Card
 function StudentCardQR({ rec, size = 52 }) {
@@ -260,6 +260,8 @@ export default function IdCardPage() {
     firstName: '',
     lastName: '',
     academicYear: '2026-2027',
+    sessionStartDate: '',
+    sessionEndDate: '',
     className: 'FSC OTT',
     section: 'A',
     rollNo: '',
@@ -281,6 +283,8 @@ export default function IdCardPage() {
     firstName: '',
     lastName: '',
     academicYear: '2026-2027',
+    sessionStartDate: '',
+    sessionEndDate: '',
     className: 'FSC OTT',
     section: 'A',
     rollNo: '',
@@ -523,6 +527,8 @@ export default function IdCardPage() {
       phone: '',
       gender: 'Male',
       dob: '2008-05-14',
+      sessionStartDate: '',
+      sessionEndDate: '',
       studentPhoto: '',
       cardTemplate: 'classic-navy'
     });
@@ -558,6 +564,11 @@ export default function IdCardPage() {
     try {
       setCreatingStudentCard(true);
       const currentYear = new Date().getFullYear();
+      if (studentForm.sessionStartDate && studentForm.sessionEndDate && studentForm.sessionStartDate > studentForm.sessionEndDate) {
+        showToast('Session Start date cannot be after Session End date.', true);
+        setCreatingStudentCard(false);
+        return;
+      }
       const payload = {
         ...studentForm,
         cardTemplate: studentForm.cardTemplate || 'classic-navy',
@@ -566,6 +577,8 @@ export default function IdCardPage() {
         firstName: studentForm.firstName.trim(),
         lastName: (studentForm.lastName || '').trim(),
         academicYear: studentForm.academicYear || `${currentYear}-${currentYear + 1}`,
+        sessionStartDate: studentForm.sessionStartDate || undefined,
+        sessionEndDate: studentForm.sessionEndDate || undefined,
         className: studentForm.className || 'FSC OTT',
         section: studentForm.section || 'Section A',
         gender: studentForm.gender || 'Male',
@@ -615,6 +628,8 @@ export default function IdCardPage() {
       firstName: student.firstName || '',
       lastName: student.lastName || '',
       academicYear: student.academicYear || `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
+      sessionStartDate: student.sessionStartDate ? String(student.sessionStartDate).slice(0, 10) : '',
+      sessionEndDate: student.sessionEndDate ? String(student.sessionEndDate).slice(0, 10) : '',
       className: student.className || 'FSC OTT',
       section: student.section || 'Section A',
       rollNo: String(student.rollNo || ''),
@@ -659,6 +674,11 @@ export default function IdCardPage() {
     try {
       setUpdatingStudentCard(true);
       const currentYear = new Date().getFullYear();
+      if (editStudentForm.sessionStartDate && editStudentForm.sessionEndDate && editStudentForm.sessionStartDate > editStudentForm.sessionEndDate) {
+        showToast('Session Start date cannot be after Session End date.', true);
+        setUpdatingStudentCard(false);
+        return;
+      }
       const payload = {
         ...editStudentForm,
         cardTemplate: editStudentForm.cardTemplate || 'classic-navy',
@@ -667,6 +687,8 @@ export default function IdCardPage() {
         firstName: editStudentForm.firstName.trim(),
         lastName: (editStudentForm.lastName || '').trim(),
         academicYear: editStudentForm.academicYear || `${currentYear}-${currentYear + 1}`,
+        sessionStartDate: editStudentForm.sessionStartDate || null,
+        sessionEndDate: editStudentForm.sessionEndDate || null,
         className: editStudentForm.className || 'FSC OTT',
         section: editStudentForm.section || 'Section A',
         gender: editStudentForm.gender || 'Male',
@@ -1019,6 +1041,10 @@ export default function IdCardPage() {
                 <span className="text-zinc-800 font-medium">{dob}</span>
               </div>
             )}
+            <div className="flex justify-between items-center">
+              <span className="text-zinc-400 font-semibold">Session:</span>
+              <span className="text-[#084A86] font-bold truncate max-w-[140px]">{getSessionRangeInfo(rec).rangeText}</span>
+            </div>
             {showFatherName && fatherName && (
               <div className="flex justify-between items-center">
                 <span className="text-zinc-400 font-semibold">Guardian:</span>
@@ -1709,6 +1735,29 @@ export default function IdCardPage() {
                   </div>
                 </div>
 
+                {/* Session Start & Session End */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-bold text-zinc-800">Session Start</Label>
+                    <Input
+                      type="date"
+                      value={studentForm.sessionStartDate || ''}
+                      onChange={e => setStudentForm({ ...studentForm, sessionStartDate: e.target.value })}
+                      className="bg-white border-zinc-300 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-bold text-zinc-800">Session End</Label>
+                    <Input
+                      type="date"
+                      value={studentForm.sessionEndDate || ''}
+                      min={studentForm.sessionStartDate || undefined}
+                      onChange={e => setStudentForm({ ...studentForm, sessionEndDate: e.target.value })}
+                      className="bg-white border-zinc-300 text-xs"
+                    />
+                  </div>
+                </div>
+
                 {/* Choose Design Template */}
                 <div className="space-y-1.5 pt-2 border-t border-zinc-200">
                   <Label className="text-xs font-bold text-zinc-800 uppercase tracking-wide">
@@ -1998,6 +2047,29 @@ export default function IdCardPage() {
                       <option value="Male">Male</option>
                       <option value="Female">Female</option>
                     </select>
+                  </div>
+                </div>
+
+                {/* Session Start & Session End */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-bold text-zinc-800">Session Start</Label>
+                    <Input
+                      type="date"
+                      value={editStudentForm.sessionStartDate || ''}
+                      onChange={e => setEditStudentForm({ ...editStudentForm, sessionStartDate: e.target.value })}
+                      className="bg-white border-zinc-300 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-bold text-zinc-800">Session End</Label>
+                    <Input
+                      type="date"
+                      value={editStudentForm.sessionEndDate || ''}
+                      min={editStudentForm.sessionStartDate || undefined}
+                      onChange={e => setEditStudentForm({ ...editStudentForm, sessionEndDate: e.target.value })}
+                      className="bg-white border-zinc-300 text-xs"
+                    />
                   </div>
                 </div>
 

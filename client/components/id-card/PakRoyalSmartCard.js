@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { User, QrCode } from 'lucide-react';
 import QRCode from 'qrcode';
 import { getPublicVerificationUrl, formatStudentRollNo, getPhotoUrl } from '@/lib/utils';
+import { getSessionRangeInfo } from '@/lib/academicUtils';
 
 /**
  * Scannable Verification QR Code Component for ID Cards
@@ -65,7 +66,8 @@ export function PakRoyalCardFront({ rec, schoolSetting = null, className = '', i
   const initial = (fullName.charAt(0) || 'S').toUpperCase();
   const rollNo = formatStudentRollNo(rec.rollNo || rec.admissionNo || 'PRC0021');
   const classDisplay = `${rec.className || 'FSC OTT'} ${rec.section ? `(${String(rec.section).replace(/^Section\s*/i, '')})` : ''}`.trim();
-  const sessionText = rec.academicYear || '2026–2027';
+  const sessionInfo = getSessionRangeInfo(rec);
+  const sessionText = sessionInfo.rangeText;
 
   return (
     <div 
@@ -195,7 +197,7 @@ export function PakRoyalCardFront({ rec, schoolSetting = null, className = '', i
 
           {/* Roll No & Session Info Capsule Box */}
           <div className="bg-[#edf2f7] rounded-lg px-2.5 py-1.5 flex items-center justify-between border border-slate-200/60 mt-1">
-            <div className="flex-1">
+            <div className="shrink-0">
               <span className="text-[7.5px] font-bold text-slate-600 uppercase tracking-wider block">
                 ROLL NO.
               </span>
@@ -203,14 +205,21 @@ export function PakRoyalCardFront({ rec, schoolSetting = null, className = '', i
                 {rollNo}
               </span>
             </div>
-            <div className="w-px h-5 bg-slate-300 mx-2 shrink-0" />
-            <div className="flex-1 text-right">
+            <div className="w-px h-6 bg-slate-300 mx-2 shrink-0" />
+            <div className="min-w-0 flex-1 text-right">
               <span className="text-[7.5px] font-bold text-slate-600 uppercase tracking-wider block">
-                SESSION
+                {sessionInfo.hasDates ? 'SESSION (START / END)' : 'SESSION'}
               </span>
-              <span className="text-[12px] font-black font-mono text-[#324F91] block">
-                {sessionText}
-              </span>
+              {sessionInfo.hasDates ? (
+                <div className="text-[9px] sm:text-[9.5px] font-black font-mono text-[#324F91] leading-tight">
+                  <span className="block truncate">Start: {sessionInfo.startDisplay || '—'}</span>
+                  <span className="block truncate">End: {sessionInfo.endDisplay || '—'}</span>
+                </div>
+              ) : (
+                <span className="text-[12px] font-black font-mono text-[#324F91] block truncate">
+                  {sessionText}
+                </span>
+              )}
             </div>
           </div>
         </div>

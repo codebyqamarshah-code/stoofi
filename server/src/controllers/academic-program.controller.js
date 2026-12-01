@@ -65,11 +65,24 @@ exports.updateCategory = async (req, res) => {
 
 exports.deleteCategory = async (req, res) => {
   try {
-    const count = await Program.countDocuments({ category: req.params.id });
-    if (count > 0) {
-      return res.status(400).json({ success: false, message: `Cannot delete: ${count} programs are linked to this category.` });
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid category ID.' });
     }
-    await AcademicCategory.findByIdAndDelete(req.params.id);
+    const [programCount, offeringCount] = await Promise.all([
+      Program.countDocuments({ category: id }),
+      ProgramOffering.countDocuments({ categoryId: id })
+    ]);
+    if (programCount > 0) {
+      return res.status(400).json({ success: false, message: `Cannot delete: ${programCount} program(s) are linked to this category.` });
+    }
+    if (offeringCount > 0) {
+      return res.status(400).json({ success: false, message: `Cannot delete: ${offeringCount} offering(s) reference this category.` });
+    }
+    const deleted = await AcademicCategory.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Category not found.' });
+    }
     res.status(200).json({ success: true, message: 'Category deleted successfully.' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -137,11 +150,24 @@ exports.updateProgram = async (req, res) => {
 
 exports.deleteProgram = async (req, res) => {
   try {
-    const count = await ProgramOffering.countDocuments({ programId: req.params.id });
-    if (count > 0) {
-      return res.status(400).json({ success: false, message: `Cannot delete: ${count} offerings exist for this program.` });
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid program ID.' });
     }
-    await Program.findByIdAndDelete(req.params.id);
+    const [offeringCount, enrollmentCount] = await Promise.all([
+      ProgramOffering.countDocuments({ programId: id }),
+      StudentEnrollment.countDocuments({ programId: id })
+    ]);
+    if (offeringCount > 0) {
+      return res.status(400).json({ success: false, message: `Cannot delete: ${offeringCount} offering(s) exist for this program.` });
+    }
+    if (enrollmentCount > 0) {
+      return res.status(400).json({ success: false, message: `Cannot delete: ${enrollmentCount} student enrollment(s) reference this program.` });
+    }
+    const deleted = await Program.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Program not found.' });
+    }
     res.status(200).json({ success: true, message: 'Program deleted successfully.' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -419,6 +445,8 @@ exports.createOffering = async (req, res) => {
       campusId, 
       affiliationId, 
       sessionId, 
+      sessionStartDate,
+      sessionEndDate,
       curriculumVersion, 
       seatCapacity, 
       admissionStartDate, 
@@ -431,6 +459,12 @@ exports.createOffering = async (req, res) => {
 
     if (!programId || !affiliationId) {
       return res.status(400).json({ success: false, message: 'Program and Affiliation are required.' });
+    }
+
+    const startStr = sessionStartDate ? String(sessionStartDate).trim() : '';
+    const endStr = sessionEndDate ? String(sessionEndDate).trim() : '';
+    if (startStr && endStr && startStr > endStr) {
+      return res.status(400).json({ success: false, message: 'Session Start date must be before Session End date.' });
     }
 
     const [prog, aff, camp, sess] = await Promise.all([
@@ -451,8 +485,16 @@ exports.createOffering = async (req, res) => {
       });
     }
 
-    const sessionYear = sess?.year || new Date().getFullYear();
-    const title = `${prog.name} — ${sess?.name || sessionYear} (${aff.name})`;
+    const resolvedStartDate = startStr || sess?.startDate || '';
+    const resolvedEndDate = endStr || sess?.endDate || '';
+    if (resolvedStartDate && resolvedEndDate && resolvedStartDate > resolvedEndDate) {
+      return res.status(400).json({ success: false, message: 'Session Start date must be before Session End date.' });
+    }
+
+    const parsedStartYear = resolvedStartDate.match(/^(\d{4})/)?.[1];
+    const sessionYear = sess?.year || (parsedStartYear ? parseInt(parsedStartYear, 10) : new Date().getFullYear());
+    const sessionName = sess?.name || (resolvedStartDate && resolvedEndDate ? `${resolvedStartDate.slice(0, 4)}-${resolvedEndDate.slice(0, 4)}` : `${sessionYear}-${sessionYear + 2}`);
+    const title = `${prog.name} — ${sessionName} (${aff.name})`;
 
     const offering = await ProgramOffering.create({
       title,
@@ -466,8 +508,10 @@ exports.createOffering = async (req, res) => {
       affiliationId: aff._id,
       affiliationName: aff.name,
       sessionId: sess?._id,
-      sessionName: sess?.name || `${sessionYear}-${sessionYear + 2}`,
+      sessionName,
       sessionYear,
+      sessionStartDate: resolvedStartDate,
+      sessionEndDate: resolvedEndDate,
       curriculumVersion: curriculumVersion || 'Standard v1.0',
       duration: prog.defaultDuration,
       academicPattern: prog.academicPattern,
@@ -519,8 +563,35 @@ exports.createOffering = async (req, res) => {
 
 exports.updateOffering = async (req, res) => {
   try {
-    if (req.body.affiliationId) {
-      const aff = await Affiliation.findById(req.body.affiliationId);
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid offering ID.' });
+    }
+    const existing = await ProgramOffering.findById(id).lean();
+    if (!existing) return res.status(404).json({ success: false, message: 'Offering not found.' });
+
+    const updates = { ...req.body };
+
+    if (updates.programId) {
+      const prog = await Program.findById(updates.programId);
+      if (!prog) return res.status(404).json({ success: false, message: 'Selected program does not exist.' });
+      updates.programName = prog.name;
+      updates.programCode = prog.code;
+      updates.categoryId = prog.category;
+      updates.categoryName = prog.categoryName;
+      updates.duration = prog.defaultDuration;
+      updates.academicPattern = prog.academicPattern;
+      updates.stageType = prog.stageType;
+      updates.totalStages = prog.totalStages;
+    }
+
+    if (updates.campusId) {
+      const camp = await Campus.findById(updates.campusId);
+      if (camp) updates.campusName = camp.name;
+    }
+
+    if (updates.affiliationId) {
+      const aff = await Affiliation.findById(updates.affiliationId);
       if (!aff) return res.status(404).json({ success: false, message: 'Selected affiliation does not exist.' });
       if (!ACTIVE_AFFILIATION_STATUSES.includes(aff.authorizationStatus)) {
         return res.status(400).json({
@@ -528,10 +599,70 @@ exports.updateOffering = async (req, res) => {
           message: `Cannot assign affiliation "${aff.name}": must be Approved or Affiliated (Status: ${aff.authorizationStatus}).`
         });
       }
-      req.body.affiliationName = aff.name;
+      updates.affiliationName = aff.name;
     }
-    const offering = await ProgramOffering.findByIdAndUpdate(req.params.id, req.body, { new: true });
+
+    let resolvedSess = null;
+    if (updates.sessionId) {
+      resolvedSess = await AcademicSession.findById(updates.sessionId);
+      if (resolvedSess) {
+        updates.sessionName = resolvedSess.name;
+        updates.sessionYear = resolvedSess.year;
+      }
+    }
+
+    const nextStart = updates.sessionStartDate !== undefined
+      ? String(updates.sessionStartDate || '').trim()
+      : (resolvedSess?.startDate || existing.sessionStartDate || '');
+    const nextEnd = updates.sessionEndDate !== undefined
+      ? String(updates.sessionEndDate || '').trim()
+      : (resolvedSess?.endDate || existing.sessionEndDate || '');
+
+    if (nextStart && nextEnd && nextStart > nextEnd) {
+      return res.status(400).json({ success: false, message: 'Session Start date must be before Session End date.' });
+    }
+
+    updates.sessionStartDate = nextStart;
+    updates.sessionEndDate = nextEnd;
+
+    const nextProgName = updates.programName || existing.programName;
+    const nextSessName = updates.sessionName || existing.sessionName;
+    const nextAffName = updates.affiliationName || existing.affiliationName;
+    updates.title = `${nextProgName} — ${nextSessName} (${nextAffName})`;
+
+    const offering = await ProgramOffering.findByIdAndUpdate(id, updates, { new: true });
     if (!offering) return res.status(404).json({ success: false, message: 'Offering not found.' });
+
+    const enrollments = await StudentEnrollment.find({ offeringId: offering._id }).select('studentId').lean();
+    const studentIds = enrollments.map(e => e.studentId).filter(Boolean);
+    await StudentEnrollment.updateMany(
+      { offeringId: offering._id },
+      {
+        $set: {
+          sessionId: offering.sessionId,
+          sessionName: offering.sessionName,
+          sessionStartDate: nextStart,
+          sessionEndDate: nextEnd
+        }
+      }
+    );
+    if (studentIds.length > 0) {
+      const startYearMatch = nextStart.match(/^(\d{4})/);
+      const endYearMatch = nextEnd.match(/^(\d{4})/);
+      const academicYearUpdate = startYearMatch && endYearMatch ? `${startYearMatch[1]}-${endYearMatch[1]}` : undefined;
+      await Student.updateMany(
+        { _id: { $in: studentIds } },
+        {
+          $set: {
+            sessionName: offering.sessionName,
+            sessionStartDate: nextStart,
+            sessionEndDate: nextEnd,
+            ...(academicYearUpdate ? { academicYear: academicYearUpdate } : {})
+          }
+        }
+      );
+    }
+
     res.status(200).json({ success: true, data: offering });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -700,7 +831,8 @@ exports.createAdmission = async (req, res) => {
     // 2. Validate Offering
     const offering = await ProgramOffering.findById(offeringId)
       .populate('programId')
-      .populate('affiliationId');
+      .populate('affiliationId')
+      .populate('sessionId');
 
     if (!offering) {
       return res.status(404).json({ success: false, message: 'Selected program offering was not found.' });
@@ -779,6 +911,10 @@ exports.createAdmission = async (req, res) => {
     const officialAdmissionNo = admGen.admissionNumber;
     const officialRollNo = rollGen.rollNumber;
 
+    const resolvedSessionStart = offering.sessionStartDate || offering.sessionId?.startDate || '';
+    const resolvedSessionEnd = offering.sessionEndDate || offering.sessionId?.endDate || '';
+    const resolvedSessionName = offering.sessionName || offering.sessionId?.name || String(admissionYear);
+
     // 7. Update or Create Permanent Student Record
     if (isExistingStudent && student) {
       // Re-use permanent student profile, update any changed contact info
@@ -794,6 +930,9 @@ exports.createAdmission = async (req, res) => {
       student.admissionNo = officialAdmissionNo;
       student.rollNo = officialRollNo;
       student.academicYear = String(admissionYear);
+      student.sessionName = resolvedSessionName;
+      student.sessionStartDate = resolvedSessionStart;
+      student.sessionEndDate = resolvedSessionEnd;
 
       await student.save();
     } else {
@@ -846,6 +985,9 @@ exports.createAdmission = async (req, res) => {
         admissionDate,
         joiningDate: body.joiningDate || admissionDate,
         academicYear: String(admissionYear),
+        sessionName: resolvedSessionName,
+        sessionStartDate: resolvedSessionStart,
+        sessionEndDate: resolvedSessionEnd,
         type: body.type || 'Regular',
         status: 'Active'
       };
@@ -875,7 +1017,9 @@ exports.createAdmission = async (req, res) => {
       categoryName: offering.categoryName,
       campusName: offering.campusName,
       affiliationName: offering.affiliationName,
-      sessionName: offering.sessionName,
+      sessionName: resolvedSessionName,
+      sessionStartDate: resolvedSessionStart,
+      sessionEndDate: resolvedSessionEnd,
       batchName: batch?.name || 'Main Batch',
       sectionName,
       shift,

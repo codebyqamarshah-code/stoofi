@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
-import { ProgramOffering, Affiliation, Batch, StudentEnrollment } from '@/lib/models';
+import { ProgramOffering, Program, Affiliation, Campus, AcademicSession, Batch, StudentEnrollment } from '@/lib/models';
 import { ACTIVE_AFFILIATION_STATUSES } from '@/lib/academicUtils';
 import { authenticateRequest } from '@/lib/authGuard';
+import { syncOfferingSessionToStudents } from '@/lib/liveSession.service';
 
 export async function GET(req, { params }) {
   try {
@@ -38,10 +40,36 @@ export async function PUT(req, { params }) {
 
     await connectDB();
     const { id } = await params;
-    const body = await req.json();
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json({ success: false, message: 'Invalid offering ID.' }, { status: 400 });
+    }
 
-    if (body.affiliationId) {
-      const aff = await Affiliation.findById(body.affiliationId);
+    const existing = await ProgramOffering.findById(id).lean();
+    if (!existing) return NextResponse.json({ success: false, message: 'Offering not found.' }, { status: 404 });
+
+    const body = await req.json();
+    const updates = { ...body };
+
+    if (updates.programId) {
+      const prog = await Program.findById(updates.programId);
+      if (!prog) return NextResponse.json({ success: false, message: 'Selected program does not exist.' }, { status: 404 });
+      updates.programName = prog.name;
+      updates.programCode = prog.code;
+      updates.categoryId = prog.category;
+      updates.categoryName = prog.categoryName;
+      updates.duration = prog.defaultDuration;
+      updates.academicPattern = prog.academicPattern;
+      updates.stageType = prog.stageType;
+      updates.totalStages = prog.totalStages;
+    }
+
+    if (updates.campusId) {
+      const camp = await Campus.findById(updates.campusId);
+      if (camp) updates.campusName = camp.name;
+    }
+
+    if (updates.affiliationId) {
+      const aff = await Affiliation.findById(updates.affiliationId);
       if (!aff) return NextResponse.json({ success: false, message: 'Selected affiliation does not exist.' }, { status: 404 });
       if (!ACTIVE_AFFILIATION_STATUSES.includes(aff.authorizationStatus)) {
         return NextResponse.json(
@@ -49,11 +77,42 @@ export async function PUT(req, { params }) {
           { status: 400 }
         );
       }
-      body.affiliationName = aff.name;
+      updates.affiliationName = aff.name;
     }
 
-    const offering = await ProgramOffering.findByIdAndUpdate(id, body, { new: true });
+    let resolvedSess = null;
+    if (updates.sessionId) {
+      resolvedSess = await AcademicSession.findById(updates.sessionId);
+      if (resolvedSess) {
+        updates.sessionName = resolvedSess.name;
+        updates.sessionYear = resolvedSess.year;
+      }
+    }
+
+    const nextStart = updates.sessionStartDate !== undefined
+      ? String(updates.sessionStartDate || '').trim()
+      : (resolvedSess?.startDate || existing.sessionStartDate || '');
+    const nextEnd = updates.sessionEndDate !== undefined
+      ? String(updates.sessionEndDate || '').trim()
+      : (resolvedSess?.endDate || existing.sessionEndDate || '');
+
+    if (nextStart && nextEnd && nextStart > nextEnd) {
+      return NextResponse.json({ success: false, message: 'Session Start date must be before Session End date.' }, { status: 400 });
+    }
+
+    updates.sessionStartDate = nextStart;
+    updates.sessionEndDate = nextEnd;
+
+    const nextProgName = updates.programName || existing.programName;
+    const nextSessName = updates.sessionName || existing.sessionName;
+    const nextAffName = updates.affiliationName || existing.affiliationName;
+    updates.title = `${nextProgName} — ${nextSessName} (${nextAffName})`;
+
+    const offering = await ProgramOffering.findByIdAndUpdate(id, updates, { new: true });
     if (!offering) return NextResponse.json({ success: false, message: 'Offering not found.' }, { status: 404 });
+
+    await syncOfferingSessionToStudents(offering);
+
     return NextResponse.json({ success: true, data: offering });
   } catch (error) {
     return NextResponse.json({ success: false, message: error.message }, { status: 400 });

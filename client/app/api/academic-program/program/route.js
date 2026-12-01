@@ -2,9 +2,13 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Program, AcademicCategory } from '@/lib/models';
 import { ensureAcademicHierarchySeeded } from '@/lib/academicSeed.service';
+import { authenticateRequest } from '@/lib/authGuard';
 
 export async function GET(req) {
   try {
+    const { error: authError } = await authenticateRequest(req);
+    if (authError) return authError;
+
     await connectDB();
     await ensureAcademicHierarchySeeded();
     const { searchParams } = new URL(req.url);
@@ -26,6 +30,11 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
+    const { error: authError } = await authenticateRequest(req, {
+      allowedRoles: ['Super Admin', 'Admin']
+    });
+    if (authError) return authError;
+
     await connectDB();
     const body = await req.json();
     const { name, code, qualificationName, category, department, description, academicPattern, defaultDuration, totalStages, stageType, status } = body;

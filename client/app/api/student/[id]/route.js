@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Student, StudentEnrollment, FeesInvoice } from '@/lib/models';
 import { authenticateRequest } from '@/lib/authGuard';
+import { enrichStudentsWithLiveSession } from '@/lib/liveSession.service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -124,17 +125,17 @@ export async function GET(req, { params }) {
     }
 
     const canonicalPhoto = studentObj.photo || studentObj.studentPhoto || '';
-    const formatted = {
+    const [enriched] = await enrichStudentsWithLiveSession([{
       ...studentObj,
       photo: canonicalPhoto,
       studentPhoto: canonicalPhoto,
       dob: cleanDateStr(student.dob),
       admissionDate: cleanDateStr(student.admissionDate),
       joiningDate: cleanDateStr(student.joiningDate)
-    };
+    }]);
 
     return NextResponse.json(
-      { success: true, data: formatted },
+      { success: true, data: enriched },
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate' } }
     );
   } catch (error) {
