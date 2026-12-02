@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, Suspense } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 
-export default function TopProgressBar() {
+function TopProgressBarContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
@@ -51,5 +51,13 @@ export default function TopProgressBar() {
         <span>Loading...</span>
       </div>
     </div>
+  );
+}
+
+export default function TopProgressBar() {
+  return (
+    <Suspense fallback={null}>
+      <TopProgressBarContent />
+    </Suspense>
   );
 }

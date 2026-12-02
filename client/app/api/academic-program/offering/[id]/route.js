@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import { ProgramOffering, Program, Affiliation, Campus, AcademicSession, Batch, StudentEnrollment } from '@/lib/models';
-import { ACTIVE_AFFILIATION_STATUSES } from '@/lib/academicUtils';
+import { ACTIVE_AFFILIATION_STATUSES, PROGRAM_DURATION_OPTIONS, normalizeProgramDuration } from '@/lib/academicUtils';
 import { authenticateRequest } from '@/lib/authGuard';
 import { syncOfferingSessionToStudents } from '@/lib/liveSession.service';
 
@@ -49,6 +49,14 @@ export async function PUT(req, { params }) {
 
     const body = await req.json();
     const updates = { ...body };
+    const requestedDuration = body.duration !== undefined ? normalizeProgramDuration(body.duration) : '';
+
+    if (body.duration !== undefined && body.duration !== '' && !PROGRAM_DURATION_OPTIONS.includes(requestedDuration)) {
+      return NextResponse.json({
+        success: false,
+        message: `Program duration must be one of: ${PROGRAM_DURATION_OPTIONS.join(', ')}.`
+      }, { status: 400 });
+    }
 
     if (updates.programId) {
       const prog = await Program.findById(updates.programId);
@@ -57,10 +65,12 @@ export async function PUT(req, { params }) {
       updates.programCode = prog.code;
       updates.categoryId = prog.category;
       updates.categoryName = prog.categoryName;
-      updates.duration = prog.defaultDuration;
+      updates.duration = requestedDuration || existing.duration || normalizeProgramDuration(prog.defaultDuration);
       updates.academicPattern = prog.academicPattern;
       updates.stageType = prog.stageType;
       updates.totalStages = prog.totalStages;
+    } else if (requestedDuration) {
+      updates.duration = requestedDuration;
     }
 
     if (updates.campusId) {
@@ -81,12 +91,14 @@ export async function PUT(req, { params }) {
     }
 
     let resolvedSess = null;
-    if (updates.sessionId) {
+    if (updates.sessionId && mongoose.Types.ObjectId.isValid(String(updates.sessionId))) {
       resolvedSess = await AcademicSession.findById(updates.sessionId);
       if (resolvedSess) {
         updates.sessionName = resolvedSess.name;
         updates.sessionYear = resolvedSess.year;
       }
+    } else if (updates.sessionId === '') {
+      delete updates.sessionId;
     }
 
     const nextStart = updates.sessionStartDate !== undefined
@@ -103,10 +115,20 @@ export async function PUT(req, { params }) {
     updates.sessionStartDate = nextStart;
     updates.sessionEndDate = nextEnd;
 
+    const finalDuration = updates.duration || existing.duration || '';
+    const startYearMatch = nextStart.match(/^(\d{4})/)?.[1];
+    const endYearMatch = nextEnd.match(/^(\d{4})/)?.[1];
+    if (startYearMatch && !updates.sessionYear) {
+      updates.sessionYear = parseInt(startYearMatch, 10);
+    }
+    if (!updates.sessionName && !resolvedSess && startYearMatch && endYearMatch) {
+      updates.sessionName = `${startYearMatch}-${endYearMatch}`;
+    }
+
     const nextProgName = updates.programName || existing.programName;
-    const nextSessName = updates.sessionName || existing.sessionName;
+    const nextLabelPart = finalDuration || updates.sessionName || existing.sessionName;
     const nextAffName = updates.affiliationName || existing.affiliationName;
-    updates.title = `${nextProgName} — ${nextSessName} (${nextAffName})`;
+    updates.title = `${nextProgName} — ${nextLabelPart} (${nextAffName})`;
 
     const offering = await ProgramOffering.findByIdAndUpdate(id, updates, { new: true });
     if (!offering) return NextResponse.json({ success: false, message: 'Offering not found.' }, { status: 404 });

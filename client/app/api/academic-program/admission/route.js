@@ -10,6 +10,7 @@ import {
   Class
 } from '@/lib/models';
 import { ensureAcademicHierarchySeeded } from '@/lib/academicSeed.service';
+import { splitStudentName, normalizeProgramDuration } from '@/lib/academicUtils';
 import { 
   extractYear, 
   generateAdmissionNumber, 
@@ -24,9 +25,15 @@ export async function POST(req) {
 
     const body = await req.json();
 
-    const firstName = String(body.firstName || '').trim();
+    const parsedName = splitStudentName(
+      body.studentName || body.fullName || body.name || body.firstName,
+      body.lastName
+    );
+    const firstName = parsedName.firstName;
+    const lastName = parsedName.lastName;
+    const fullName = parsedName.fullName;
     if (!firstName) {
-      return NextResponse.json({ success: false, message: 'Student First Name is required.' }, { status: 400 });
+      return NextResponse.json({ success: false, message: 'Student Name is required.' }, { status: 400 });
     }
 
     const offeringId = body.offeringId;
@@ -157,6 +164,7 @@ export async function POST(req) {
     const resolvedSessionStart = offering.sessionStartDate || offering.sessionId?.startDate || '';
     const resolvedSessionEnd = offering.sessionEndDate || offering.sessionId?.endDate || '';
     const resolvedSessionName = offering.sessionName || offering.sessionId?.name || String(admissionYear);
+    const resolvedDuration = normalizeProgramDuration(offering.duration || offering.programId?.defaultDuration || '') || '';
 
     if (isExistingStudent && student) {
       if (body.studentPhoto || body.photo) {
@@ -169,6 +177,9 @@ export async function POST(req) {
       student.currentAddress = body.currentAddress || student.currentAddress;
       student.activeEnrollmentCount = (student.activeEnrollmentCount || 1) + 1;
 
+      student.studentName = fullName || student.studentName;
+      student.name = fullName || student.name;
+      student.fullName = fullName || student.fullName;
       student.className = offering.programName;
       student.section = sectionName;
       student.admissionNo = officialAdmissionNo;
@@ -177,6 +188,7 @@ export async function POST(req) {
       student.sessionName = resolvedSessionName;
       student.sessionStartDate = resolvedSessionStart;
       student.sessionEndDate = resolvedSessionEnd;
+      student.programDuration = resolvedDuration;
 
       // Save fee plan directly on student
       student.feeCriteria = feeCriteria;
@@ -202,8 +214,11 @@ export async function POST(req) {
 
       const studentData = {
         studentCode,
+        studentName: fullName,
+        name: fullName,
+        fullName,
         firstName,
-        lastName: body.lastName || '',
+        lastName,
         gender: body.gender || 'Male',
         dob: body.dob || '2005-01-01',
         religion: body.religion || 'Islam',
@@ -248,6 +263,7 @@ export async function POST(req) {
         sessionName: resolvedSessionName,
         sessionStartDate: resolvedSessionStart,
         sessionEndDate: resolvedSessionEnd,
+        programDuration: resolvedDuration,
         type: body.type || 'Regular',
         status: 'Active',
         cardTemplate: 'classic-navy',
@@ -302,6 +318,7 @@ export async function POST(req) {
       sessionName: resolvedSessionName,
       sessionStartDate: resolvedSessionStart,
       sessionEndDate: resolvedSessionEnd,
+      duration: resolvedDuration,
       batchName: batch?.name || 'Main Batch',
       sectionName,
       shift,

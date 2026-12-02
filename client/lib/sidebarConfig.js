@@ -1350,15 +1350,15 @@ export const ACCOUNTANT_MENU_STRUCTURE = [
           { id: 'acc-rep-monthly', name: 'Monthly Collection', href: '/dashboard/accountant/reports/monthly', iconName: 'CalendarDays', visible: true },
           { id: 'acc-rep-annual', name: 'Annual Collection', href: '/dashboard/accountant/reports/annual', iconName: 'CalendarDays', visible: true },
           { id: 'acc-rep-income', name: 'Income Report', href: '/dashboard/accountant/reports/income', iconName: 'TrendingUp', visible: true },
-          { id: 'acc-rep-expense', name: 'Expense Report', href: '/dashboard/accountant/reports/expense', iconName: 'TrendingDown', visible: true },
+          { id: 'acc-rep-expense', name: 'Expense Report', href: '/dashboard/accountant/reports/expenses', iconName: 'TrendingDown', visible: true },
           { id: 'acc-rep-profit', name: 'Profit / Net Income', href: '/dashboard/accountant/reports/profit-loss', iconName: 'PieChart', visible: true },
           { id: 'acc-rep-outstanding', name: 'Outstanding Fees', href: '/dashboard/accountant/reports/outstanding', iconName: 'ShieldAlert', visible: true },
           { id: 'acc-rep-student-payments', name: 'Student Payment Report', href: '/dashboard/accountant/reports/student-payments', iconName: 'FileSpreadsheet', visible: true },
-          { id: 'acc-rep-salary', name: 'Staff Salary Report', href: '/dashboard/accountant/reports/salary', iconName: 'FileCheck', visible: true },
+          { id: 'acc-rep-salary', name: 'Staff Salary Report', href: '/dashboard/accountant/payroll/slips', iconName: 'FileCheck', visible: true },
         ]
       },
-      { id: 'acc-trans', name: 'Transactions', href: '/dashboard/accountant/transactions', iconName: 'ArrowRightLeft', visible: true },
-      { id: 'acc-profile', name: 'My Profile', href: '/dashboard/accountant/profile', iconName: 'User', visible: true },
+      { id: 'acc-trans', name: 'Transactions', href: '/dashboard/accountant/reports/student-payments', iconName: 'ArrowRightLeft', visible: true },
+      { id: 'acc-profile', name: 'My Profile', href: '/dashboard/profile', iconName: 'User', visible: true },
     ]
   }
 ];

@@ -67,7 +67,7 @@ export default function WalletDashboardPage() {
         <div className="flex items-center text-xs text-zinc-400">
           <Link href="/dashboard" className="hover:text-zinc-600">Dashboard</Link>
           <ChevronRight className="h-3.5 w-3.5 mx-1" />
-          <Link href="/dashboard/accounts" className="hover:text-zinc-600">Accounts</Link>
+          <Link href="/dashboard/accounts/wallet" className="hover:text-zinc-600">Accounts</Link>
           <ChevronRight className="h-3.5 w-3.5 mx-1" />
           <span className="text-[#084A86] font-bold">Wallet</span>
         </div>

@@ -110,6 +110,7 @@ export async function GET(req, { params }) {
           sessionName: st.sessionName,
           sessionStartDate: st.sessionStartDate,
           sessionEndDate: st.sessionEndDate,
+          programDuration: st.programDuration || st.duration || '',
           fatherName: st.fatherName,
           gender: st.gender,
           dob: st.dob,

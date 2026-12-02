@@ -144,11 +144,11 @@ const SYNONYMS_MAP = {
   '/dashboard/settings/general/weekend': ['weekend', 'weekend setup', 'sunday holiday', 'saturday'],
   '/dashboard/settings/general/backup': ['backup', 'database backup', 'data export', 'system backup'],
   '/dashboard/settings/general/language-settings': ['language settings', 'language', 'urdu', 'english', 'arabic'],
-  '/dashboard/settings/super-admin': ['super admin settings', 'system config', 'school owner settings'],
+  '/dashboard/super-admin-profile': ['super admin settings', 'system config', 'school owner settings'],
   '/dashboard/sidebar-manager': ['sidebar manager', 'customize sidebar', 'menu settings', 'reorder menu'],
 
   // Library & Transport & Dormitory
-  '/dashboard/library/books': ['library', 'books', 'book list', 'library catalog', 'kitabein'],
+  '/dashboard/library/book-list': ['library', 'books', 'book list', 'library catalog', 'kitabein'],
   '/dashboard/library/add-book': ['add book', 'new book', 'library entry'],
   '/dashboard/library/issue-return-book': ['issue return book', 'borrow book', 'return book'],
   '/dashboard/transport/routes': ['transport routes', 'bus routes', 'stops'],
@@ -166,7 +166,7 @@ const SYNONYMS_MAP = {
   '/dashboard/student/profile': ['my profile', 'student profile', 'profile details', 'my info'],
   '/dashboard/student/homework': ['my homework', 'student homework', 'pending homework'],
   '/dashboard/student/attendance': ['my attendance', 'student attendance record', 'attendance percentage'],
-  '/dashboard/student/timetable': ['timetable', 'my timetable', 'student schedule', 'class timing'],
+  '/dashboard/student/class-routine': ['timetable', 'my timetable', 'student schedule', 'class timing'],
   '/dashboard/student/fees': ['my fees', 'fee vouchers', 'student fee payment', 'fee dues'],
   '/dashboard/student/examinations/result': ['my results', 'student marks', 'report card', 'exam result'],
   '/dashboard/student/examinations/schedule': ['exam schedule', 'datesheet', 'my exams'],
@@ -253,13 +253,13 @@ function buildMenuIndex(menuStructure, role = 'Super Admin') {
   // 2. Add common direct accessible pages not in main sidebar if not already present
   const commonPages = [
     { label: 'My Profile', route: '/dashboard/profile', category: 'Account', iconName: 'User', keywords: ['profile', 'my profile', 'account', 'user profile', 'avatar', 'password'] },
-    { label: 'Notifications', route: '/dashboard/notifications', category: 'Account', iconName: 'Bell', keywords: ['notifications', 'alerts', 'notices', 'bell', 'updates'] },
+    { label: 'Notices & Updates', route: '/dashboard/utilities/communicate/notice-board', category: 'Account', iconName: 'Bell', keywords: ['notifications', 'alerts', 'notices', 'bell', 'updates'] },
   ];
 
   if (role === 'Super Admin') {
     commonPages.push({
-      label: 'Super Admin Settings',
-      route: '/dashboard/settings/super-admin',
+      label: 'Super Admin Profile',
+      route: '/dashboard/super-admin-profile',
       category: 'Settings',
       iconName: 'Settings',
       keywords: ['super admin settings', 'system configuration', 'master settings']

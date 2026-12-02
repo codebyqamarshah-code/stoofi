@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -66,7 +66,7 @@ function SectionCard({ title, icon: Icon, children }) {
 }
 
 // ─── Main Page ───────────────────────────────────────────────────────────────
-export default function StudentProfilePage() {
+function StudentProfileContent() {
   const { id } = useParams();
   const searchParams = useSearchParams();
   const [student, setStudent] = useState(null);
@@ -537,13 +537,17 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
                       <span className="font-mono font-bold text-zinc-800">{enr.rollNumber || student.rollNo}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-zinc-400 block">Session / Start – End</span>
-                      <span className="font-medium text-zinc-800">{getSessionRangeInfo({
-                        sessionName: enr.sessionName || student.sessionName,
-                        academicYear: enr.academicYear || student.academicYear,
-                        sessionStartDate: enr.sessionStartDate || student.sessionStartDate,
-                        sessionEndDate: enr.sessionEndDate || student.sessionEndDate
-                      }).rangeText}</span>
+                      <span className="text-[10px] uppercase font-bold text-zinc-400 block">Duration & Session</span>
+                      <span className="font-medium text-zinc-800">{(() => {
+                        const info = getSessionRangeInfo({
+                          sessionName: enr.sessionName || student.sessionName,
+                          academicYear: enr.academicYear || student.academicYear,
+                          sessionStartDate: enr.sessionStartDate || student.sessionStartDate,
+                          sessionEndDate: enr.sessionEndDate || student.sessionEndDate,
+                          programDuration: enr.duration || student.programDuration || ''
+                        });
+                        return info.duration ? `${info.duration} · ${info.rangeText}` : info.rangeText;
+                      })()}</span>
                     </div>
                     <div>
                       <span className="text-[10px] uppercase font-bold text-zinc-400 block">Section / Shift</span>
@@ -621,5 +625,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
       )}
 
     </div>
+  );
+}
+
+export default function StudentProfilePage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-sm text-zinc-500">Loading student profile...</div>}>
+      <StudentProfileContent />
+    </Suspense>
   );
 }

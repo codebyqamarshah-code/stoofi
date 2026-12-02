@@ -8,6 +8,7 @@ const schema = new mongoose.Schema({
   sessionName: { type: String, default: '' },
   sessionStartDate: { type: String, default: '' },
   sessionEndDate: { type: String, default: '' },
+  programDuration: { type: String, default: '', trim: true },
   // Academic session (start and end year) – max 2 years
   academicSession: {
     startYear: { type: Number, required: true },

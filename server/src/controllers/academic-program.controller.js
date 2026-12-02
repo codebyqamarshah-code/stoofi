@@ -438,6 +438,23 @@ exports.getOfferingById = async (req, res) => {
   }
 };
 
+const PROGRAM_DURATION_OPTIONS = ['5 Year', '4 Year', '2 Year', '1 Year', '6 Months', '3 Months', '2 Months', '1 Month'];
+const DURATION_SYNONYMS = {
+  '5 years': '5 Year', '5 year': '5 Year',
+  '4 years': '4 Year', '4 year': '4 Year',
+  '2 years': '2 Year', '2 year': '2 Year',
+  '1 years': '1 Year', '1 year': '1 Year',
+  '6 months': '6 Months', '6 month': '6 Months',
+  '3 months': '3 Months', '3 month': '3 Months',
+  '2 months': '2 Months', '2 month': '2 Months',
+  '1 months': '1 Month', '1 month': '1 Month',
+};
+const normalizeDuration = (val) => {
+  if (!val) return '';
+  const cleaned = String(val).trim().replace(/\s+/g, ' ');
+  return DURATION_SYNONYMS[cleaned.toLowerCase()] || cleaned;
+};
+
 exports.createOffering = async (req, res) => {
   try {
     const { 
@@ -445,6 +462,7 @@ exports.createOffering = async (req, res) => {
       campusId, 
       affiliationId, 
       sessionId, 
+      duration,
       sessionStartDate,
       sessionEndDate,
       curriculumVersion, 
@@ -461,17 +479,26 @@ exports.createOffering = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Program and Affiliation are required.' });
     }
 
+    const normalizedDuration = duration !== undefined ? normalizeDuration(duration) : '';
+    if (duration !== undefined && duration !== '' && !PROGRAM_DURATION_OPTIONS.includes(normalizedDuration)) {
+      return res.status(400).json({
+        success: false,
+        message: `Program duration must be one of: ${PROGRAM_DURATION_OPTIONS.join(', ')}.`
+      });
+    }
+
     const startStr = sessionStartDate ? String(sessionStartDate).trim() : '';
     const endStr = sessionEndDate ? String(sessionEndDate).trim() : '';
     if (startStr && endStr && startStr > endStr) {
       return res.status(400).json({ success: false, message: 'Session Start date must be before Session End date.' });
     }
 
+    const hasValidSessionId = sessionId && /^[a-fA-F0-9]{24}$/.test(String(sessionId));
     const [prog, aff, camp, sess] = await Promise.all([
       Program.findById(programId),
       Affiliation.findById(affiliationId),
       campusId ? Campus.findById(campusId) : Campus.findOne(),
-      sessionId ? AcademicSession.findById(sessionId) : AcademicSession.findOne({ isCurrent: true })
+      hasValidSessionId ? AcademicSession.findById(sessionId) : Promise.resolve(null)
     ]);
 
     if (!prog) return res.status(404).json({ success: false, message: 'Selected program does not exist.' });
@@ -491,10 +518,12 @@ exports.createOffering = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Session Start date must be before Session End date.' });
     }
 
+    const finalDuration = normalizedDuration || normalizeDuration(prog.defaultDuration) || '2 Year';
     const parsedStartYear = resolvedStartDate.match(/^(\d{4})/)?.[1];
+    const parsedEndYear = resolvedEndDate.match(/^(\d{4})/)?.[1];
     const sessionYear = sess?.year || (parsedStartYear ? parseInt(parsedStartYear, 10) : new Date().getFullYear());
-    const sessionName = sess?.name || (resolvedStartDate && resolvedEndDate ? `${resolvedStartDate.slice(0, 4)}-${resolvedEndDate.slice(0, 4)}` : `${sessionYear}-${sessionYear + 2}`);
-    const title = `${prog.name} — ${sessionName} (${aff.name})`;
+    const sessionName = sess?.name || (parsedStartYear && parsedEndYear ? `${parsedStartYear}-${parsedEndYear}` : `${finalDuration} (${sessionYear})`);
+    const title = `${prog.name} — ${finalDuration} (${aff.name})`;
 
     const offering = await ProgramOffering.create({
       title,
@@ -507,13 +536,13 @@ exports.createOffering = async (req, res) => {
       campusName: camp?.name || 'Main Campus',
       affiliationId: aff._id,
       affiliationName: aff.name,
-      sessionId: sess?._id,
+      ...(sess?._id ? { sessionId: sess._id } : {}),
       sessionName,
       sessionYear,
       sessionStartDate: resolvedStartDate,
       sessionEndDate: resolvedEndDate,
       curriculumVersion: curriculumVersion || 'Standard v1.0',
-      duration: prog.defaultDuration,
+      duration: finalDuration,
       academicPattern: prog.academicPattern,
       stageType: prog.stageType,
       totalStages: prog.totalStages,
@@ -571,6 +600,14 @@ exports.updateOffering = async (req, res) => {
     if (!existing) return res.status(404).json({ success: false, message: 'Offering not found.' });
 
     const updates = { ...req.body };
+    const requestedDuration = req.body.duration !== undefined ? normalizeDuration(req.body.duration) : '';
+
+    if (req.body.duration !== undefined && req.body.duration !== '' && !PROGRAM_DURATION_OPTIONS.includes(requestedDuration)) {
+      return res.status(400).json({
+        success: false,
+        message: `Program duration must be one of: ${PROGRAM_DURATION_OPTIONS.join(', ')}.`
+      });
+    }
 
     if (updates.programId) {
       const prog = await Program.findById(updates.programId);
@@ -579,10 +616,12 @@ exports.updateOffering = async (req, res) => {
       updates.programCode = prog.code;
       updates.categoryId = prog.category;
       updates.categoryName = prog.categoryName;
-      updates.duration = prog.defaultDuration;
+      updates.duration = requestedDuration || existing.duration || normalizeDuration(prog.defaultDuration);
       updates.academicPattern = prog.academicPattern;
       updates.stageType = prog.stageType;
       updates.totalStages = prog.totalStages;
+    } else if (requestedDuration) {
+      updates.duration = requestedDuration;
     }
 
     if (updates.campusId) {
@@ -603,12 +642,14 @@ exports.updateOffering = async (req, res) => {
     }
 
     let resolvedSess = null;
-    if (updates.sessionId) {
+    if (updates.sessionId && mongoose.Types.ObjectId.isValid(String(updates.sessionId))) {
       resolvedSess = await AcademicSession.findById(updates.sessionId);
       if (resolvedSess) {
         updates.sessionName = resolvedSess.name;
         updates.sessionYear = resolvedSess.year;
       }
+    } else if (updates.sessionId === '') {
+      delete updates.sessionId;
     }
 
     const nextStart = updates.sessionStartDate !== undefined
@@ -625,10 +666,11 @@ exports.updateOffering = async (req, res) => {
     updates.sessionStartDate = nextStart;
     updates.sessionEndDate = nextEnd;
 
+    const finalDuration = updates.duration || existing.duration || '';
     const nextProgName = updates.programName || existing.programName;
-    const nextSessName = updates.sessionName || existing.sessionName;
+    const nextLabelPart = finalDuration || updates.sessionName || existing.sessionName;
     const nextAffName = updates.affiliationName || existing.affiliationName;
-    updates.title = `${nextProgName} — ${nextSessName} (${nextAffName})`;
+    updates.title = `${nextProgName} — ${nextLabelPart} (${nextAffName})`;
 
     const offering = await ProgramOffering.findByIdAndUpdate(id, updates, { new: true });
     if (!offering) return res.status(404).json({ success: false, message: 'Offering not found.' });
@@ -642,7 +684,8 @@ exports.updateOffering = async (req, res) => {
           sessionId: offering.sessionId,
           sessionName: offering.sessionName,
           sessionStartDate: nextStart,
-          sessionEndDate: nextEnd
+          sessionEndDate: nextEnd,
+          ...(finalDuration ? { duration: finalDuration } : {})
         }
       }
     );
@@ -657,6 +700,7 @@ exports.updateOffering = async (req, res) => {
             sessionName: offering.sessionName,
             sessionStartDate: nextStart,
             sessionEndDate: nextEnd,
+            ...(finalDuration ? { programDuration: finalDuration } : {}),
             ...(academicYearUpdate ? { academicYear: academicYearUpdate } : {})
           }
         }
@@ -817,10 +861,15 @@ exports.createAdmission = async (req, res) => {
   try {
     const body = req.body || {};
 
-    // 1. Basic validation
-    const firstName = String(body.firstName || '').trim();
+    // 1. Basic validation (supports single studentName/fullName/name or split firstName/lastName)
+    const rawFull = String(body.studentName || body.fullName || body.name || body.firstName || '').trim().replace(/\s+/g, ' ');
+    const explicitLast = String(body.lastName || '').trim();
+    const parts = rawFull ? rawFull.split(' ') : [];
+    const firstName = explicitLast ? rawFull : (parts[0] || '');
+    const lastName = explicitLast || parts.slice(1).join(' ');
+    const fullName = explicitLast ? `${rawFull} ${explicitLast}`.trim() : rawFull;
     if (!firstName) {
-      return res.status(400).json({ success: false, message: 'Student First Name is required.' });
+      return res.status(400).json({ success: false, message: 'Student Name is required.' });
     }
 
     const offeringId = body.offeringId;
@@ -914,6 +963,7 @@ exports.createAdmission = async (req, res) => {
     const resolvedSessionStart = offering.sessionStartDate || offering.sessionId?.startDate || '';
     const resolvedSessionEnd = offering.sessionEndDate || offering.sessionId?.endDate || '';
     const resolvedSessionName = offering.sessionName || offering.sessionId?.name || String(admissionYear);
+    const resolvedDuration = normalizeDuration(offering.duration || offering.programId?.defaultDuration || '') || '';
 
     // 7. Update or Create Permanent Student Record
     if (isExistingStudent && student) {
@@ -933,6 +983,7 @@ exports.createAdmission = async (req, res) => {
       student.sessionName = resolvedSessionName;
       student.sessionStartDate = resolvedSessionStart;
       student.sessionEndDate = resolvedSessionEnd;
+      student.programDuration = resolvedDuration;
 
       await student.save();
     } else {
@@ -943,7 +994,7 @@ exports.createAdmission = async (req, res) => {
       const studentData = {
         studentCode,
         firstName,
-        lastName: body.lastName || '',
+        lastName,
         gender: body.gender || 'Male',
         dob: body.dob || '2005-01-01',
         religion: body.religion || 'Islam',
@@ -988,6 +1039,7 @@ exports.createAdmission = async (req, res) => {
         sessionName: resolvedSessionName,
         sessionStartDate: resolvedSessionStart,
         sessionEndDate: resolvedSessionEnd,
+        programDuration: resolvedDuration,
         type: body.type || 'Regular',
         status: 'Active'
       };
@@ -1020,6 +1072,7 @@ exports.createAdmission = async (req, res) => {
       sessionName: resolvedSessionName,
       sessionStartDate: resolvedSessionStart,
       sessionEndDate: resolvedSessionEnd,
+      duration: resolvedDuration,
       batchName: batch?.name || 'Main Batch',
       sectionName,
       shift,

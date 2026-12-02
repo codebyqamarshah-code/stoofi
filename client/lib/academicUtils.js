@@ -254,8 +254,91 @@ export function formatSessionDateDMY(val) {
   return str;
 }
 
+export const PROGRAM_DURATION_OPTIONS = [
+  '5 Year',
+  '4 Year',
+  '2 Year',
+  '1 Year',
+  '6 Months',
+  '3 Months',
+  '2 Months',
+  '1 Month',
+];
+
+const DURATION_SYNONYMS = {
+  '5 years': '5 Year',
+  '5 year': '5 Year',
+  '4 years': '4 Year',
+  '4 year': '4 Year',
+  '2 years': '2 Year',
+  '2 year': '2 Year',
+  '1 years': '1 Year',
+  '1 year': '1 Year',
+  '6 months': '6 Months',
+  '6 month': '6 Months',
+  '3 months': '3 Months',
+  '3 month': '3 Months',
+  '2 months': '2 Months',
+  '2 month': '2 Months',
+  '1 months': '1 Month',
+  '1 month': '1 Month',
+};
+
 /**
- * Resolves formatted Session Start, Session End, and fallback display text for ID cards & UI.
+ * Normalizes a program duration value to the canonical list when matched.
+ */
+export function normalizeProgramDuration(val) {
+  if (!val) return '';
+  const cleaned = String(val).trim().replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  const mapped = DURATION_SYNONYMS[cleaned.toLowerCase()];
+  return mapped || cleaned;
+}
+
+/**
+ * Computes YYYY-MM-DD end date from a start date and program duration.
+ */
+export function calculateSessionEndFromDuration(startIso, duration) {
+  if (!startIso || !duration) return '';
+  const m = String(startIso).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  const dt = new Date(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)));
+  if (Number.isNaN(dt.getTime())) return '';
+
+  const norm = normalizeProgramDuration(duration);
+  const yearMatch = norm.match(/^(\d+)\s*Year/i);
+  const monthMatch = norm.match(/^(\d+)\s*Month/i);
+  if (yearMatch) {
+    dt.setUTCFullYear(dt.getUTCFullYear() + parseInt(yearMatch[1], 10));
+  } else if (monthMatch) {
+    dt.setUTCMonth(dt.getUTCMonth() + parseInt(monthMatch[1], 10));
+  } else {
+    return '';
+  }
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Splits a full student name cleanly into firstName, lastName, and fullName.
+ */
+export function splitStudentName(rawName, explicitLastName = '') {
+  const full = String(rawName || '').trim().replace(/\s+/g, ' ');
+  const extraLast = String(explicitLastName || '').trim();
+  if (!full) {
+    return { firstName: '', lastName: extraLast, fullName: extraLast };
+  }
+  if (extraLast) {
+    return { firstName: full, lastName: extraLast, fullName: `${full} ${extraLast}`.trim() };
+  }
+  const parts = full.split(' ');
+  const firstName = parts[0] || '';
+  const lastName = parts.slice(1).join(' ');
+  return { firstName, lastName, fullName: full };
+}
+
+/**
+ * Resolves formatted Session Start, Session End, duration, and fallback display text for ID cards & UI.
  */
 export function getSessionRangeInfo(rec) {
   if (!rec) {
@@ -265,7 +348,8 @@ export function getSessionRangeInfo(rec) {
       startDisplay: '',
       endDisplay: '',
       rangeText: '2026–2027',
-      hasDates: false
+      hasDates: false,
+      duration: ''
     };
   }
 
@@ -274,6 +358,8 @@ export function getSessionRangeInfo(rec) {
   const startDisplay = formatSessionDateDMY(startRaw);
   const endDisplay = formatSessionDateDMY(endRaw);
   const fallback = String(rec.sessionName || rec.academicYear || '2026–2027').trim();
+  const rawDuration = rec.programDuration || rec.duration || '';
+  const duration = normalizeProgramDuration(rawDuration) || String(rawDuration || '').trim();
 
   let rangeText = fallback;
   if (startDisplay && endDisplay) {
@@ -290,6 +376,7 @@ export function getSessionRangeInfo(rec) {
     startDisplay,
     endDisplay,
     rangeText,
-    hasDates: Boolean(startDisplay || endDisplay)
+    hasDates: Boolean(startDisplay || endDisplay),
+    duration
   };
 }

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { ProgramOffering, Program, Affiliation, Campus, AcademicSession, Batch } from '@/lib/models';
 import { ensureAcademicHierarchySeeded } from '@/lib/academicSeed.service';
-import { ACTIVE_AFFILIATION_STATUSES } from '@/lib/academicUtils';
+import { ACTIVE_AFFILIATION_STATUSES, PROGRAM_DURATION_OPTIONS, normalizeProgramDuration } from '@/lib/academicUtils';
 import { authenticateRequest } from '@/lib/authGuard';
 
 export async function GET(req) {
@@ -60,6 +60,7 @@ export async function POST(req) {
       campusId, 
       affiliationId, 
       sessionId, 
+      duration,
       sessionStartDate,
       sessionEndDate,
       curriculumVersion, 
@@ -76,17 +77,26 @@ export async function POST(req) {
       return NextResponse.json({ success: false, message: 'Program and Affiliation are required.' }, { status: 400 });
     }
 
+    const normalizedDuration = duration !== undefined ? normalizeProgramDuration(duration) : '';
+    if (duration !== undefined && duration !== '' && !PROGRAM_DURATION_OPTIONS.includes(normalizedDuration)) {
+      return NextResponse.json({
+        success: false,
+        message: `Program duration must be one of: ${PROGRAM_DURATION_OPTIONS.join(', ')}.`
+      }, { status: 400 });
+    }
+
     const startStr = sessionStartDate ? String(sessionStartDate).trim() : '';
     const endStr = sessionEndDate ? String(sessionEndDate).trim() : '';
     if (startStr && endStr && startStr > endStr) {
       return NextResponse.json({ success: false, message: 'Session Start date must be before Session End date.' }, { status: 400 });
     }
 
+    const hasValidSessionId = sessionId && /^[a-fA-F0-9]{24}$/.test(String(sessionId));
     const [prog, aff, camp, sess] = await Promise.all([
       Program.findById(programId),
       Affiliation.findById(affiliationId),
       campusId ? Campus.findById(campusId) : Campus.findOne(),
-      sessionId ? AcademicSession.findById(sessionId) : AcademicSession.findOne({ isCurrent: true })
+      hasValidSessionId ? AcademicSession.findById(sessionId) : Promise.resolve(null)
     ]);
 
     if (!prog) return NextResponse.json({ success: false, message: 'Selected program does not exist.' }, { status: 404 });
@@ -105,10 +115,12 @@ export async function POST(req) {
       return NextResponse.json({ success: false, message: 'Session Start date must be before Session End date.' }, { status: 400 });
     }
 
+    const finalDuration = normalizedDuration || normalizeProgramDuration(prog.defaultDuration) || '2 Year';
     const parsedStartYear = resolvedStartDate.match(/^(\d{4})/)?.[1];
+    const parsedEndYear = resolvedEndDate.match(/^(\d{4})/)?.[1];
     const sessionYear = sess?.year || (parsedStartYear ? parseInt(parsedStartYear, 10) : new Date().getFullYear());
-    const sessionName = sess?.name || (resolvedStartDate && resolvedEndDate ? `${resolvedStartDate.slice(0, 4)}-${resolvedEndDate.slice(0, 4)}` : `${sessionYear}-${sessionYear + 2}`);
-    const title = `${prog.name} — ${sessionName} (${aff.name})`;
+    const sessionName = sess?.name || (parsedStartYear && parsedEndYear ? `${parsedStartYear}-${parsedEndYear}` : `${finalDuration} (${sessionYear})`);
+    const title = `${prog.name} — ${finalDuration} (${aff.name})`;
 
     const offering = await ProgramOffering.create({
       title,
@@ -121,13 +133,13 @@ export async function POST(req) {
       campusName: camp?.name || 'Main Campus',
       affiliationId: aff._id,
       affiliationName: aff.name,
-      sessionId: sess?._id,
+      ...(sess?._id ? { sessionId: sess._id } : {}),
       sessionName,
       sessionYear,
       sessionStartDate: resolvedStartDate,
       sessionEndDate: resolvedEndDate,
       curriculumVersion: curriculumVersion || 'Standard v1.0',
-      duration: prog.defaultDuration,
+      duration: finalDuration,
       academicPattern: prog.academicPattern,
       stageType: prog.stageType,
       totalStages: prog.totalStages,

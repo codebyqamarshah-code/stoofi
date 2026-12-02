@@ -17,6 +17,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { DobInput } from '@/components/ui/DobInput';
 import academicApi from '@/lib/academicApi';
 import api from '@/services/api';
+import { splitStudentName, getSessionRangeInfo, normalizeProgramDuration } from '@/lib/academicUtils';
 
 const STEPS = [
   { id: 1, title: 'Student Identity', icon: User, desc: 'Personal details & ID' },
@@ -71,6 +72,7 @@ function StudentAdmissionWizardInner() {
     previewRollNo: `PRC${String(new Date().getFullYear()).slice(-2)}0001`,
     previewStudentCode: `STU-${new Date().getFullYear()}-0001`,
     
+    studentName: '',
     firstName: '',
     lastName: '',
     gender: 'Male',
@@ -400,6 +402,7 @@ function StudentAdmissionWizardInner() {
       rollNo: found.rollNo || prev.rollNo,
       admissionYear: admYear,
       admissionDate: found.admissionDate || found.joiningDate || prev.admissionDate,
+      studentName: [found.firstName, found.lastName].filter(Boolean).join(' ').trim() || found.fullName || found.studentName || found.name || '',
       firstName: found.firstName || found.studentName || found.name || '',
       lastName: found.lastName || '',
       dob: found.dob || '',
@@ -456,6 +459,7 @@ function StudentAdmissionWizardInner() {
       photo: '',
       studentPhoto: '',
       photoUrl: '',
+      studentName: '',
       firstName: '',
       lastName: '',
       dob: '',
@@ -589,8 +593,8 @@ function StudentAdmissionWizardInner() {
   const validateStep = (step) => {
     setErrorMsg('');
     if (step === 1) {
-      if (!formData.firstName.trim()) {
-        setErrorMsg('Please enter Student First Name.');
+      if (!formData.studentName.trim()) {
+        setErrorMsg('Please enter Student Name.');
         return false;
       }
       if (!formData.admissionDate) {
@@ -651,12 +655,16 @@ function StudentAdmissionWizardInner() {
     setSuccessMsg('');
 
     try {
-      const sFullName = `${formData.firstName} ${formData.lastName || ''}`.trim();
+      const parsedName = splitStudentName(formData.studentName);
+      const sFullName = parsedName.fullName;
 
       if (isEditMode && editingStudentId) {
         const updatePayload = {
-          firstName: formData.firstName.trim(),
-          lastName: formData.lastName.trim(),
+          studentName: parsedName.fullName,
+          name: parsedName.fullName,
+          fullName: parsedName.fullName,
+          firstName: parsedName.firstName,
+          lastName: parsedName.lastName,
           name: sFullName,
           fullName: sFullName,
           studentName: sFullName,
@@ -729,8 +737,8 @@ function StudentAdmissionWizardInner() {
         studentName: sFullName,
         name: sFullName,
         fullName: sFullName,
-        firstName: formData.firstName.trim(),
-        lastName: formData.lastName.trim(),
+        firstName: parsedName.firstName,
+        lastName: parsedName.lastName,
         studentPhoto: formData.studentPhoto || formData.photo || '',
         photo: formData.studentPhoto || formData.photo || '',
         gender: formData.gender,
@@ -915,7 +923,7 @@ function StudentAdmissionWizardInner() {
             </div>
             <div>
               <h2 className="text-sm font-bold text-white">
-                Live Edit Mode: {formData.firstName} {formData.lastName}
+                Live Edit Mode: {formData.studentName}
               </h2>
               <p className="text-xs text-emerald-100 font-mono mt-0.5">
                 Adm: {formData.admissionNo} • Roll: {formData.rollNo} • All 7 wizard steps loaded with database records
@@ -1125,7 +1133,7 @@ function StudentAdmissionWizardInner() {
                   </div>
                   <div>
                     <h4 className="text-xs sm:text-sm font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wide">
-                      Academic Session & Identification Numbers
+                      Admission Year & Identification Numbers
                     </h4>
                     <p className="text-[11px] text-zinc-500">
                       Selecting year auto-calculates ADM{formData.admissionYear.slice(-2)} / PRC{formData.admissionYear.slice(-2)} sequence. Both numbers are editable.
@@ -1134,7 +1142,7 @@ function StudentAdmissionWizardInner() {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border border-emerald-300">
-                    Session: {formData.admissionYear}
+                    Admission Year: {formData.admissionYear}
                   </span>
                   <span className="text-[10px] font-mono text-zinc-400">
                     Code: {formData.previewStudentCode}
@@ -1146,7 +1154,7 @@ function StudentAdmissionWizardInner() {
                 {/* Year Dropdown */}
                 <div>
                   <Label className="text-xs font-bold text-zinc-800 dark:text-zinc-200 flex items-center justify-between">
-                    <span>Admission Year / Session *</span>
+                    <span>Admission Year *</span>
                     <span className="text-[10px] text-emerald-600 font-semibold">Live Sequence</span>
                   </Label>
                   <select
@@ -1154,15 +1162,8 @@ function StudentAdmissionWizardInner() {
                     onChange={(e) => handleYearChange(e.target.value)}
                     className="w-full mt-1.5 text-xs font-bold h-10 rounded-xl border-2 border-emerald-400 dark:border-emerald-700 bg-white dark:bg-zinc-900 px-3 text-zinc-900 dark:text-white shadow-xs focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                   >
-                    {[
-                      { label: '2027 (Session 2027-2028)', value: '2027' },
-                      { label: '2026 (Session 2026-2027)', value: '2026' },
-                      { label: '2025 (Session 2025-2026)', value: '2025' },
-                      { label: '2024 (Session 2024-2025)', value: '2024' },
-                      { label: '2023 (Session 2023-2024)', value: '2023' },
-                      { label: '2022 (Session 2022-2023)', value: '2022' }
-                    ].map(y => (
-                      <option key={y.value} value={y.value}>{y.label}</option>
+                    {['2027', '2026', '2025', '2024', '2023', '2022'].map(y => (
+                      <option key={y} value={y}>{y}</option>
                     ))}
                   </select>
                   <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold mt-1 block">
@@ -1283,7 +1284,7 @@ function StudentAdmissionWizardInner() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold">Admission Date *</Label>
                 <Input
@@ -1294,22 +1295,12 @@ function StudentAdmissionWizardInner() {
                 />
               </div>
               <div>
-                <Label className="text-xs font-semibold">First Name *</Label>
+                <Label className="text-xs font-semibold">Student Name *</Label>
                 <Input
                   type="text"
-                  placeholder="e.g. Muhammad"
-                  value={formData.firstName}
-                  onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                  className="mt-1 text-xs"
-                />
-              </div>
-              <div>
-                <Label className="text-xs font-semibold">Last / Family Name</Label>
-                <Input
-                  type="text"
-                  placeholder="e.g. Ali"
-                  value={formData.lastName}
-                  onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
+                  placeholder="e.g. Muhammad Ali"
+                  value={formData.studentName}
+                  onChange={(e) => setFormData({ ...formData, studentName: e.target.value })}
                   className="mt-1 text-xs"
                 />
               </div>
@@ -1742,8 +1733,8 @@ function StudentAdmissionWizardInner() {
                         </div>
                         <div className="grid grid-cols-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                           <div>Affiliation: <span className="font-medium text-zinc-700 dark:text-zinc-300">{offering.affiliationId?.name || 'Authorized Body'}</span></div>
-                          <div>Session: <span className="font-medium text-zinc-700 dark:text-zinc-300">{offering.academicSession || 'Current'}</span></div>
-                          <div>Duration: <span className="font-medium text-zinc-700 dark:text-zinc-300">{offering.durationMonths ? `${offering.durationMonths} Mo` : '2 Years'}</span></div>
+                          <div>Session: <span className="font-medium text-zinc-700 dark:text-zinc-300">{getSessionRangeInfo(offering).rangeText}</span></div>
+                          <div>Duration: <span className="font-medium text-zinc-700 dark:text-zinc-300">{normalizeProgramDuration(offering.duration) || offering.duration || (offering.durationMonths ? `${offering.durationMonths} Months` : '—')}</span></div>
                           <div>
                             Seats: <span className={`font-semibold ${isCapacityFull ? 'text-rose-600' : 'text-emerald-600'}`}>
                               {offering.enrolledCount || 0} / {offering.seatCapacity || 50}
@@ -2502,13 +2493,13 @@ function StudentAdmissionWizardInner() {
               <h4 className="font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wide flex items-center gap-2">
                 <span>Final Review Summary</span>
                 <span className="text-[10px] font-normal text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                  Session {formData.admissionYear}
+                  Admission Year {formData.admissionYear}
                 </span>
               </h4>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 text-zinc-600 dark:text-zinc-400">
                 <div>
                   <span className="text-zinc-400 block text-[10px] uppercase font-bold">Student Name</span>
-                  <span className="font-bold text-zinc-900 dark:text-zinc-100">{formData.firstName} {formData.lastName || ''}</span>
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100">{formData.studentName}</span>
                 </div>
                 <div>
                   <span className="text-zinc-400 block text-[10px] uppercase font-bold">Admission Number</span>

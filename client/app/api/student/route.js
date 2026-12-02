@@ -214,7 +214,7 @@ export async function GET(req) {
     let studentQuery = Student.find({ _id: { $in: pageIds } });
     if (isCompact) {
       studentQuery = studentQuery.select(
-        '_id admissionNo rollNo studentName name fullName firstName lastName className section fatherName status phone gender dob type academicYear sessionName sessionStartDate sessionEndDate monthlyFee admissionFee feeAdmission feeTuition feeTransport feeSecurity feeExam feeLab feeDiscountPercent feeDiscountAmount feeGross netPayable feeNetPayable feeCriteria feePeriodCount totalProgramFee totalSemesters semesterFee feePlan studentPhoto photo'
+        '_id admissionNo rollNo studentName name fullName firstName lastName className section fatherName status phone gender dob type academicYear sessionName sessionStartDate sessionEndDate programDuration monthlyFee admissionFee feeAdmission feeTuition feeTransport feeSecurity feeExam feeLab feeDiscountPercent feeDiscountAmount feeGross netPayable feeNetPayable feeCriteria feePeriodCount totalProgramFee totalSemesters semesterFee feePlan studentPhoto photo'
       );
     } else {
       // Exclude heavy multi-megabyte document uploads and extraneous family photos from list views
@@ -282,8 +282,8 @@ export async function POST(req) {
       delete dataObj.classId;
     }
 
-    if (dataObj.name || dataObj.fullName) {
-      const rawName = String(dataObj.fullName || dataObj.name).trim();
+    if (dataObj.name || dataObj.fullName || dataObj.studentName) {
+      const rawName = String(dataObj.studentName || dataObj.fullName || dataObj.name).trim();
       if (!dataObj.firstName) dataObj.firstName = rawName;
     }
     if (dataObj.firstName && (!dataObj.lastName || !dataObj.lastName.trim())) {

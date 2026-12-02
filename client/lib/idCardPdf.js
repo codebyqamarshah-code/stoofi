@@ -259,11 +259,11 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     doc.setTextColor(226, 232, 240);
     doc.text('AFFILIATED & REGISTERED', 19, headerY + 15);
 
-    // Photo Box Configuration (22mm x 26mm, rounded r: 2.5mm)
-    const photoW = 22;
-    const photoH = 26;
+    // Photo Box Configuration (22mm x 24.5mm, rounded r: 2.5mm)
+    const photoW = 21.5;
+    const photoH = 24.5;
     const photoX = (width - photoW) / 2;
-    const photoY = 22;
+    const photoY = 20.5;
     const photoR = 2.5;
 
     // Fill white/light slate background for photo box
@@ -298,32 +298,32 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     doc.roundedRect(photoX, photoY, photoW, photoH, photoR, photoR, 'S');
 
     // Name & Role Badge
-    const nameY = photoY + photoH + 3.8; // 51.8
+    const nameY = photoY + photoH + 3.2; // 48.2
     doc.setTextColor(15, 23, 42);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.2);
     doc.text(name.slice(0, 24).toUpperCase(), width / 2, nameY, { align: 'center' });
 
     // Role Pill Badge
-    const badgeY = nameY + 1.8; // 53.6
+    const badgeY = nameY + 1.6; // 49.8
     const badgeW = 24;
-    const badgeH = 4;
+    const badgeH = 3.6;
     doc.setFillColor(236, 253, 245);
-    doc.roundedRect((width - badgeW) / 2, badgeY, badgeW, badgeH, 2, 2, 'F');
+    doc.roundedRect((width - badgeW) / 2, badgeY, badgeW, badgeH, 1.8, 1.8, 'F');
     doc.setTextColor(primaryR, primaryG, primaryB);
-    doc.setFontSize(5.8);
-    doc.text(role.toUpperCase(), width / 2, badgeY + 2.9, { align: 'center' });
+    doc.setFontSize(5.5);
+    doc.text(role.toUpperCase(), width / 2, badgeY + 2.6, { align: 'center' });
 
-    // Details Grid Box
-    const boxY = badgeY + badgeH + 1.8; // 59.4
-    const boxH = 18.8;
+    // Details Grid Box (safely above QR at y=74.8)
+    const boxY = badgeY + badgeH + 1.2; // 54.6
+    const boxH = 19.0; // ends at 73.6
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.setLineWidth(0.3);
     doc.roundedRect(3.5, boxY, width - 7, boxH, 2, 2, 'FD');
 
-    doc.setFontSize(4.9);
-    let y = boxY + 2.8;
+    doc.setFontSize(4.7);
+    let y = boxY + 2.5;
     const addRow = (label, val, valColor = [15, 23, 42]) => {
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(100, 116, 139);
@@ -331,7 +331,7 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(valColor[0], valColor[1], valColor[2]);
       doc.text(String(val).slice(0, 26), width - 5.5, y, { align: 'right' });
-      y += 2.75;
+      y += 2.35;
     };
 
     if (role === 'Student') {
@@ -340,6 +340,7 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
       addRow('Class & Sec:', `${className} (${section})`, [primaryR, primaryG, primaryB]);
       addRow('Roll Number:', rollNo);
       addRow('DOB:', dob);
+      if (sessionInfo.duration) addRow('Duration:', sessionInfo.duration, [primaryR, primaryG, primaryB]);
       addRow('Session:', sessionInfo.rangeText);
       if (fatherName) addRow('Guardian:', fatherName);
     } else {
@@ -536,16 +537,28 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     doc.setTextColor(15, 23, 42);
     doc.text(String(fatherName || '—').slice(0, 26), rightX, 29.0);
 
-    // Class / Programme Block
+    // Class / Programme Block + Duration Badge
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(3.8);
     doc.setTextColor(slateR, slateG, slateB);
     doc.text('CLASS / PROGRAMME', rightX, 33.0);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.2);
+    doc.setFontSize(5.8);
     doc.setTextColor(navyR, navyG, navyB);
-    doc.text(displayClass.slice(0, 26), rightX, 36.4);
+    doc.text(displayClass.slice(0, sessionInfo.duration ? 21 : 26), rightX, 36.4);
+
+    if (sessionInfo.duration) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(3.5);
+      doc.setTextColor(slateR, slateG, slateB);
+      doc.text('DURATION', width - 3.5, 33.0, { align: 'right' });
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.0);
+      doc.setTextColor(navyR, navyG, navyB);
+      doc.text(String(sessionInfo.duration).slice(0, 12), width - 3.5, 36.4, { align: 'right' });
+    }
 
     // Roll No & Session Info Box
     const boxX = rightX;

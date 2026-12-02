@@ -24,6 +24,7 @@ const schema = new mongoose.Schema({
   sessionName: { type: String, default: '' },
   sessionStartDate: { type: String, default: '' },
   sessionEndDate: { type: String, default: '' },
+  duration: { type: String, default: '', trim: true },
   batchName: { type: String, default: '' },
   sectionName: { type: String, default: 'A' },
   shift: { type: String, enum: ['Morning', 'Evening', 'Weekend'], default: 'Morning' },

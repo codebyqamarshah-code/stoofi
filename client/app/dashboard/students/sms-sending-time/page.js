@@ -97,9 +97,9 @@ export default function SMSSendingTimePage() {
   };
 
   const handleDelete = async () => {
-    if (!deleteModal) return;
+    if (!deleteModal?._id) return;
     try {
-      await api.delete('/sms-sending-time/' + deleteModal._id).catch(() => null);
+      await api.delete(`/sms-sending-time/${deleteModal._id}`).catch(() => null);
       setRecords(records.filter(r => r._id !== deleteModal._id));
       showToast('✓ SMS schedule deleted.');
     } catch {

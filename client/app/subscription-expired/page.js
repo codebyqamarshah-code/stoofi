@@ -28,14 +28,14 @@ export default function SubscriptionExpired() {
         trxId
       });
       
-      if (res.data.success) {
+      if (res?.success || res?.data?.success) {
         setSuccess(true);
         setTimeout(() => {
           // Force a full reload to fetch fresh user data and clear the router cache
           window.location.href = '/dashboard/student';
         }, 2000);
       } else {
-        setError(res.data.message || 'Payment verification failed');
+        setError(res?.message || res?.data?.message || 'Payment verification failed');
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Something went wrong');

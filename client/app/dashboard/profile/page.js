@@ -57,7 +57,7 @@ export default function ProfilePage() {
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const fileInputRef = useRef(null);
-  const [avatarPreview, setAvatarPreview] = useState('/default-avatar.png');
+  const [avatarPreview, setAvatarPreview] = useState('/stoofi-icon.png');
   
   const isStudent = user?.role?.toLowerCase() === 'student';
   const isParent = user?.role?.toLowerCase() === 'parent';
@@ -357,7 +357,7 @@ export default function ProfilePage() {
                       <span className="font-semibold text-zinc-900">{formData.rollNo || '—'}</span>
                     </div>
                     <div className="flex justify-between border-b border-zinc-100 dark:border-zinc-200 pb-2">
-                      <span className="text-zinc-500 font-medium">Father's Name</span>
+                      <span className="text-zinc-500 font-medium">Father&apos;s Name</span>
                       <span className="font-semibold text-zinc-900 text-right">{formData.fatherName || formData.guardianName || '—'}</span>
                     </div>
                     <div className="flex justify-between border-b border-zinc-100 dark:border-zinc-200 pb-2">
@@ -623,7 +623,7 @@ export default function ProfilePage() {
             {activeTab === 'PARENTS INFO' && isStudent && (
               <div className="space-y-8 animate-in fade-in">
                 <div>
-                  <h3 className="text-zinc-950 font-bold text-xs uppercase tracking-wider mb-2">Father's Information</h3>
+                  <h3 className="text-zinc-950 font-bold text-xs uppercase tracking-wider mb-2">Father&apos;s Information</h3>
                   <div className="border-t border-zinc-200 dark:border-zinc-200">
                     {renderInputField("Father's Name", "fatherName")}
                     {renderInputField("Father's Phone", "fatherPhone")}
@@ -633,7 +633,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div>
-                  <h3 className="text-zinc-950 font-bold text-xs uppercase tracking-wider mb-2">Mother's Information</h3>
+                  <h3 className="text-zinc-950 font-bold text-xs uppercase tracking-wider mb-2">Mother&apos;s Information</h3>
                   <div className="border-t border-zinc-200 dark:border-zinc-200">
                     {renderInputField("Mother's Name", "motherName")}
                     {renderInputField("Mother's Phone", "motherPhone")}

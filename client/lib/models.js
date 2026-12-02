@@ -51,8 +51,74 @@ const userSchema = new mongoose.Schema({
     type: String,
     enum: ['Student', 'Teacher', 'Parent', 'Staff']
   },
-  avatar: {
-    type: String
+  firstName: { type: String },
+  lastName: { type: String },
+  schoolName: { type: String },
+  schoolAddress: { type: String },
+  phone: { type: String },
+  cnic: { type: String },
+  cnicFront: { type: String },
+  cnicBack: { type: String },
+  avatar: { type: String },
+  gender: { type: String },
+  dob: { type: String },
+  dateOfBirth: { type: String },
+  maritalStatus: { type: String },
+  fatherName: { type: String },
+  motherName: { type: String },
+  qualifications: { type: String },
+  experience: { type: String },
+  workExperience: { type: String },
+  drivingLicense: { type: String },
+  emergencyMobile: { type: String },
+  emergencyContact: { type: String },
+  currentAddress: { type: String },
+  permanentAddress: { type: String },
+  city: { type: String },
+  bloodGroup: { type: String },
+  religion: { type: String },
+  caste: { type: String },
+  bForm: { type: String },
+  rollNo: { type: String },
+  department: { type: String },
+  designation: { type: String },
+  basicSalary: { type: Number },
+  epfNo: { type: String },
+  contractType: { type: String },
+  dateOfJoining: { type: String },
+  joiningDate: { type: String },
+  bankName: { type: String },
+  accountName: { type: String },
+  bankAccountNumber: { type: String },
+  branchName: { type: String },
+  facebookUrl: { type: String },
+  twitterUrl: { type: String },
+  linkedinUrl: { type: String },
+  instagramUrl: { type: String },
+  fatherPhone: { type: String },
+  fatherOccupation: { type: String },
+  fatherCnic: { type: String },
+  motherPhone: { type: String },
+  guardianName: { type: String },
+  guardianRelation: { type: String },
+  guardianPhone: { type: String },
+  guardianAddress: { type: String },
+  academicYear: { type: String },
+  admissionDate: { type: String },
+  previousSchool: { type: String },
+  previousClassCovered: { type: String },
+  emailOtp: { type: String, select: false },
+  otpExpires: { type: Date, select: false },
+  resetOtp: { type: String, select: false },
+  resetOtpExpires: { type: Date, select: false },
+  isEmailVerified: { type: Boolean, default: false },
+  loginAttempts: { type: Number, default: 0 },
+  lockUntil: { type: Date },
+  subscription: {
+    plan: { type: String, default: 'None' },
+    status: { type: String, default: 'Active' },
+    startDate: { type: Date },
+    endDate: { type: Date }
   }
 }, { timestamps: true });
 
@@ -151,6 +217,7 @@ const studentSchema = new mongoose.Schema({
   sessionName: { type: String, default: '' },
   sessionStartDate: { type: String, default: '' },
   sessionEndDate: { type: String, default: '' },
+  programDuration: { type: String, default: '', trim: true },
   className: { type: String, default: 'FSC OTT' },
   section: { type: String, default: 'A' },
   classId: { type: mongoose.Schema.Types.ObjectId, ref: 'Class' },
@@ -963,6 +1030,7 @@ const studentEnrollmentSchema = new mongoose.Schema({
   sessionName: { type: String, default: '' },
   sessionStartDate: { type: String, default: '' },
   sessionEndDate: { type: String, default: '' },
+  duration: { type: String, default: '', trim: true },
   batchName: { type: String, default: '' },
   sectionName: { type: String, default: 'A' },
   shift: { type: String, enum: ['Morning', 'Evening', 'Weekend'], default: 'Morning' },
@@ -2096,3 +2164,338 @@ export const AccountantInvitation = mongoose.models.AccountantInvitation || mong
 
 
 
+
+// Dormitory Schemas
+const dormitorySchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  type: { type: String, default: '' },
+  address: { type: String, default: '' },
+  intake: { type: Number, default: 0 },
+  description: { type: String, default: '' }
+}, { timestamps: true });
+export const Dormitory = mongoose.models.Dormitory || mongoose.model('Dormitory', dormitorySchema);
+
+const dormitoryRoomTypeSchema = new mongoose.Schema({
+  roomType: { type: String, required: true, trim: true },
+  description: { type: String, default: '' }
+}, { timestamps: true });
+export const DormitoryRoomType = mongoose.models.DormitoryRoomType || mongoose.model('DormitoryRoomType', dormitoryRoomTypeSchema);
+
+const dormitoryRoomSchema = new mongoose.Schema({
+  dormitoryId: { type: String, default: '' },
+  roomNumber: { type: String, default: '' },
+  roomType: { type: String, default: '' },
+  numberOfBeds: { type: Number, default: 0 },
+  costPerBed: { type: Number, default: 0 },
+  description: { type: String, default: '' }
+}, { timestamps: true });
+export const DormitoryRoom = mongoose.models.DormitoryRoom || mongoose.model('DormitoryRoom', dormitoryRoomSchema);
+
+// Examination Extension Schemas
+const examAttendanceSchema = new mongoose.Schema({
+  examId: String,
+  classId: String,
+  subjectId: String,
+  sectionId: String,
+  date: Date,
+  records: { type: mongoose.Schema.Types.Mixed, default: [] }
+}, { timestamps: true });
+export const ExamAttendance = mongoose.models.ExamAttendance || mongoose.model('ExamAttendance', examAttendanceSchema);
+
+const examGradeSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  gpa: Number,
+  percentFrom: Number,
+  percentTo: Number,
+  gpaFrom: Number,
+  gpaTo: Number,
+  description: { type: String, default: '' }
+}, { timestamps: true });
+export const ExamGrade = mongoose.models.ExamGrade || mongoose.model('ExamGrade', examGradeSchema);
+
+const examSetupSchema = new mongoose.Schema({
+  examSystemId: String,
+  title: String,
+  totalMark: Number,
+  distributions: { type: Array, default: [] }
+}, { timestamps: true });
+export const ExamSetup = mongoose.models.ExamSetup || mongoose.model('ExamSetup', examSetupSchema);
+
+const marksRegisterSchema = new mongoose.Schema({
+  examId: String,
+  classId: String,
+  sectionId: String,
+  subjectId: String,
+  studentId: String,
+  studentName: String,
+  marks: Number,
+  totalMarks: Number,
+  grade: String,
+  gpa: Number,
+  remarks: String
+}, { timestamps: true });
+export const MarksRegister = mongoose.models.MarksRegister || mongoose.model('MarksRegister', marksRegisterSchema);
+
+const onlineExamResultSchema = new mongoose.Schema({
+  examId: { type: mongoose.Schema.Types.ObjectId, ref: 'OnlineExam', required: true },
+  examTitle: { type: String, default: '' },
+  subjectName: { type: String, default: '' },
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student' },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  studentName: { type: String, default: '' },
+  admissionNo: { type: String, default: '' },
+  rollNo: { type: String, default: '' },
+  className: { type: String, default: '' },
+  section: { type: String, default: '' },
+  answers: { type: Map, of: String },
+  totalQuestions: { type: Number, default: 0 },
+  correctCount: { type: Number, default: 0 },
+  wrongCount: { type: Number, default: 0 },
+  score: { type: Number, default: 0 },
+  totalMarks: { type: Number, default: 0 },
+  percentage: { type: Number, default: 0 },
+  status: { type: String, enum: ['Passed', 'Failed'], default: 'Passed' },
+  submittedAt: { type: Date, default: Date.now }
+}, { timestamps: true });
+export const OnlineExamResult = mongoose.models.OnlineExamResult || mongoose.model('OnlineExamResult', onlineExamResultSchema);
+
+const questionGroupSchema = new mongoose.Schema({
+  title: { type: String, required: true, trim: true }
+}, { timestamps: true });
+export const QuestionGroup = mongoose.models.QuestionGroup || mongoose.model('QuestionGroup', questionGroupSchema);
+
+const questionBankSchema = new mongoose.Schema({
+  questionGroupId: String,
+  question: { type: String, required: true },
+  optionA: String,
+  optionB: String,
+  optionC: String,
+  optionD: String,
+  correctAnswer: String,
+  marks: Number,
+  type: { type: String, default: 'mcq' }
+}, { timestamps: true });
+export const QuestionBank = mongoose.models.QuestionBank || mongoose.model('QuestionBank', questionBankSchema);
+
+// Student Group & SMS Sending Time Schemas
+const studentGroupSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  description: { type: String, default: '' }
+}, { timestamps: true });
+export const StudentGroup = mongoose.models.StudentGroup || mongoose.model('StudentGroup', studentGroupSchema);
+
+const smsSendingTimeSchema = new mongoose.Schema({
+  title: { type: String, default: '' },
+  time: { type: String, required: true },
+  trigger: { type: String, default: 'Daily Schedule' },
+  status: { type: String, default: 'Active' }
+}, { timestamps: true });
+export const SmsSendingTime = mongoose.models.SmsSendingTime || mongoose.model('SmsSendingTime', smsSendingTimeSchema);
+
+// Transport Assign Vehicle Schema
+const transportAssignVehicleSchema = new mongoose.Schema({
+  routeId: { type: String, required: true },
+  vehicleId: { type: String, required: true },
+  routeTitle: String,
+  fare: Number,
+  vehicleNo: String,
+  driverName: String,
+  capacity: Number,
+  contact: String
+}, { timestamps: true });
+export const TransportAssignVehicle = mongoose.models.TransportAssignVehicle || mongoose.model('TransportAssignVehicle', transportAssignVehicleSchema);
+
+// Virtual Class Schema
+const virtualClassSchema = new mongoose.Schema({
+  topic: { type: String, required: true, trim: true },
+  type: { type: String, enum: ['class', 'meeting'], default: 'class' },
+  provider: { type: String, enum: ['gmeet', 'zoom', 'bbb', 'jitsi'], default: 'gmeet' },
+  classVal: { type: String, trim: true, default: 'All Classes' },
+  section: { type: String, trim: true, default: 'All Sections' },
+  subject: { type: String, trim: true, default: 'General' },
+  teacher: { type: String, required: true, trim: true },
+  hostEmail: { type: String, trim: true },
+  audience: { type: String, default: 'All Students' },
+  date: { type: String, required: true },
+  time: { type: String, required: true },
+  duration: { type: Number, default: 45 },
+  meetCode: { type: String, trim: true },
+  roomUrl: { type: String, required: true, trim: true },
+  status: { type: String, enum: ['Scheduled', 'Live', 'Completed', 'Cancelled'], default: 'Scheduled' },
+  description: { type: String, trim: true },
+  totalEnrolled: { type: Number, default: 30 },
+  attendedCount: { type: Number, default: 0 },
+  recordingUrl: { type: String, trim: true },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+}, { timestamps: true });
+export const VirtualClass = mongoose.models.VirtualClass || mongoose.model('VirtualClass', virtualClassSchema);
+
+// LMS Schemas
+const lmsCategorySchema = new mongoose.Schema({
+  name: String,
+  description: { type: String, default: '' },
+  parent: String,
+  position: String,
+  status: { type: String, default: 'Active' },
+  icon: String,
+  thumbnail: String
+}, { timestamps: true });
+export const LMSCategory = mongoose.models.LMSCategory || mongoose.model('LMSCategory', lmsCategorySchema);
+
+const lmsCourseSchema = new mongoose.Schema({
+  title: String,
+  category: String,
+  chapters: Number,
+  price: Number,
+  class: String,
+  status: String,
+  createdBy: String
+}, { timestamps: true });
+export const LMSCourse = mongoose.models.LMSCourse || mongoose.model('LMSCourse', lmsCourseSchema);
+
+const lmsCourseLevelSchema = new mongoose.Schema({
+  name: String,
+  status: { type: Boolean, default: true }
+}, { timestamps: true });
+export const LMSCourseLevel = mongoose.models.LMSCourseLevel || mongoose.model('LMSCourseLevel', lmsCourseLevelSchema);
+
+const lmsEnrollHistorySchema = new mongoose.Schema({
+  course: String,
+  student: String,
+  paidAmount: Number,
+  instructor: String,
+  paymentMethod: String,
+  purchaseDate: { type: Date, default: Date.now }
+}, { timestamps: true });
+export const LMSEnrollHistory = mongoose.models.LMSEnrollHistory || mongoose.model('LMSEnrollHistory', lmsEnrollHistorySchema);
+
+const lmsFeesInvoiceSchema = new mongoose.Schema({
+  student: String,
+  amount: Number,
+  waiver: Number,
+  fine: Number,
+  paid: Number,
+  balance: Number,
+  status: String,
+  date: { type: Date, default: Date.now }
+}, { timestamps: true });
+export const LMSFeesInvoice = mongoose.models.LMSFeesInvoice || mongoose.model('LMSFeesInvoice', lmsFeesInvoiceSchema);
+
+const lmsPurchaseLogSchema = new mongoose.Schema({
+  studentName: String,
+  date: { type: Date, default: Date.now },
+  amount: Number,
+  note: String,
+  status: String
+}, { timestamps: true });
+export const LMSPurchaseLog = mongoose.models.LMSPurchaseLog || mongoose.model('LMSPurchaseLog', lmsPurchaseLogSchema);
+
+// Download Center Schemas
+const contentTypeSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  description: { type: String, default: '' },
+  icon: { type: String, default: 'FileText' }
+}, { timestamps: true });
+export const ContentType = mongoose.models.ContentType || mongoose.model('ContentType', contentTypeSchema);
+
+const downloadContentSchema = new mongoose.Schema({
+  title: { type: String, default: '' },
+  fileName: { type: String, default: '' },
+  contentType: { type: String, default: 'PDF Document' },
+  fileSize: { type: String, default: '—' },
+  youtubeLink: { type: String, default: '' },
+  file: { type: String, default: '' },
+  downloads: { type: Number, default: 0 },
+  uploadedBy: { type: String, default: 'Admin' }
+}, { timestamps: true });
+export const DownloadContent = mongoose.models.DownloadContent || mongoose.model('DownloadContent', downloadContentSchema);
+
+const sharedContentSchema = new mongoose.Schema({
+  title: { type: String, default: '' },
+  content: { type: String, default: '' },
+  type: { type: String, default: 'PDF Document' },
+  sharedWith: { type: String, default: 'Everyone' },
+  target: { type: String, default: 'All' },
+  targetType: { type: String, default: 'All' },
+  expiryDate: { type: String, default: '' },
+  downloads: { type: Number, default: 0 },
+  active: { type: Boolean, default: true }
+}, { timestamps: true });
+export const SharedContent = mongoose.models.SharedContent || mongoose.model('SharedContent', sharedContentSchema);
+
+const downloadVideoSchema = new mongoose.Schema({
+  title: { type: String, required: true, trim: true },
+  youtubeUrl: { type: String, required: true, trim: true },
+  category: { type: String, default: 'General' },
+  className: { type: String, default: '' },
+  description: { type: String, default: '' },
+  thumbnail: { type: String, default: '' },
+  duration: { type: String, default: '' },
+  views: { type: Number, default: 0 }
+}, { timestamps: true });
+export const DownloadVideo = mongoose.models.DownloadVideo || mongoose.model('DownloadVideo', downloadVideoSchema);
+
+// Wallet Schemas
+const walletDepositSchema = new mongoose.Schema({
+  date: { type: String, default: () => new Date().toISOString().split('T')[0] },
+  student: { type: String, required: true },
+  admNo: { type: String, default: '' },
+  amount: { type: Number, required: true },
+  method: { type: String, default: 'Cash' },
+  receipt: { type: String, default: '' },
+  submittedBy: { type: String, default: 'Admin' },
+  approvedBy: { type: String, default: '' },
+  approvalDate: { type: String, default: '' },
+  notes: { type: String, default: '' },
+  reason: { type: String, default: '' },
+  status: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' }
+}, { timestamps: true });
+export const WalletDeposit = mongoose.models.WalletDeposit || mongoose.model('WalletDeposit', walletDepositSchema);
+
+const walletTransactionSchema = new mongoose.Schema({
+  date: { type: String, default: () => new Date().toISOString().split('T')[0] },
+  student: { type: String, required: true },
+  admNo: { type: String, default: '' },
+  type: { type: String, default: 'Deposit' },
+  method: { type: String, default: 'Cash' },
+  amount: { type: Number, required: true },
+  balanceAfter: { type: Number, default: 0 },
+  ref: { type: String, default: '' },
+  status: { type: String, default: 'Completed' }
+}, { timestamps: true });
+export const WalletTransaction = mongoose.models.WalletTransaction || mongoose.model('WalletTransaction', walletTransactionSchema);
+
+const walletRefundSchema = new mongoose.Schema({
+  date: { type: String, default: () => new Date().toISOString().split('T')[0] },
+  student: { type: String, required: true },
+  admNo: { type: String, default: '' },
+  amount: { type: Number, required: true },
+  reason: { type: String, default: '' },
+  bankName: { type: String, default: '' },
+  accountTitle: { type: String, default: '' },
+  accountNo: { type: String, default: '' },
+  requestedBy: { type: String, default: 'Accounts Counter' },
+  status: { type: String, enum: ['Pending', 'Approved', 'Completed', 'Rejected'], default: 'Pending' }
+}, { timestamps: true });
+export const WalletRefund = mongoose.models.WalletRefund || mongoose.model('WalletRefund', walletRefundSchema);
+
+// Language & Teacher Evaluation Settings Schemas
+const languageSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  code: { type: String, required: true, trim: true },
+  native: { type: String, default: '' },
+  alignment: { type: String, enum: ['LTL', 'RTL'], default: 'LTL' },
+  active: { type: Boolean, default: true }
+}, { timestamps: true });
+export const Language = mongoose.models.Language || mongoose.model('Language', languageSchema);
+
+const teacherEvaluationSettingsSchema = new mongoose.Schema({
+  evaluation: { type: String, default: 'Enable' },
+  evaluationApproval: { type: String, default: 'Auto' },
+  submittedBy: { type: String, default: 'Student' },
+  submissionTime: { type: String, default: 'Any Time' },
+  ratingScale: { type: String, default: '1-10' },
+  emailNotification: { type: Boolean, default: true },
+  criteria: { type: Array, default: [] }
+}, { timestamps: true });
+export const TeacherEvaluationSettings = mongoose.models.TeacherEvaluationSettings || mongoose.model('TeacherEvaluationSettings', teacherEvaluationSettingsSchema);

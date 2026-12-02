@@ -184,13 +184,25 @@ export function PakRoyalCardFront({ rec, schoolSetting = null, className = '', i
                 </span>
               </div>
 
-              <div>
-                <span className="text-[8px] font-bold text-slate-600 uppercase tracking-wider block">
-                  CLASS / PROGRAMME
-                </span>
-                <span className="text-[13px] font-black text-[#324F91] truncate block">
-                  {classDisplay}
-                </span>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <span className="text-[8px] font-bold text-slate-600 uppercase tracking-wider block">
+                    CLASS / PROGRAMME
+                  </span>
+                  <span className="text-[12.5px] font-black text-[#324F91] truncate block">
+                    {classDisplay}
+                  </span>
+                </div>
+                {sessionInfo.duration && (
+                  <div className="shrink-0 text-right">
+                    <span className="text-[7.5px] font-bold text-slate-600 uppercase tracking-wider block">
+                      DURATION
+                    </span>
+                    <span className="inline-block px-1.5 py-0.2 rounded bg-[#edf2f7] border border-slate-200 text-[10px] font-black text-[#324F91] whitespace-nowrap">
+                      {sessionInfo.duration}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>

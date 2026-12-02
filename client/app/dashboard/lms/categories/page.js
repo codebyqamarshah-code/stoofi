@@ -50,7 +50,7 @@ export default function CategoryListPage() {
 
   const handleDelete = async (id) => {
     try {
-      await api.delete('/lms-category/' + id);
+      await api.delete(`/lms-category/${id}`);
       fetchCategories();
     } catch(e) { alert(e.message); }
   };
@@ -58,7 +58,7 @@ export default function CategoryListPage() {
   const filteredCategories = useMemo(() => {
     return categories.filter(c => 
       c.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-      c.description.toLowerCase().includes(searchQuery.toLowerCase())
+      (c.description || '').toLowerCase().includes(searchQuery.toLowerCase())
     );
   }, [categories, searchQuery]);
 
@@ -113,7 +113,7 @@ export default function CategoryListPage() {
                 >
                   <option value="">Parent Category</option>
                   {categories.map(c => (
-                    <option key={c.id} value={c.name}>{c.name}</option>
+                    <option key={c._id || c.id || c.name} value={c.name}>{c.name}</option>
                   ))}
                 </select>
               </div>

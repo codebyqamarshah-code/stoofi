@@ -76,7 +76,7 @@ export default function HRDashboardPage() {
       color: 'bg-emerald-600',
       light: 'bg-emerald-50',
       text: 'text-emerald-600',
-      change: `${Math.round((stats.presentToday / stats.totalStaff) * 100)}% attendance rate`,
+      change: `${stats.totalStaff > 0 ? Math.round((stats.presentToday / stats.totalStaff) * 100) : 0}% attendance rate`,
       href: '/dashboard/hr/staff-attendance',
     },
     {

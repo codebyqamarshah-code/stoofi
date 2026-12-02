@@ -48,7 +48,71 @@ import { getPublicVerificationUrl, formatStudentRollNo, getPhotoUrl, formatDateD
 import StudentAvatar from '@/components/student/StudentAvatar';
 import QRCode from 'qrcode';
 import { PakRoyalCardFront, PakRoyalCardBack, PakRoyalCardBoth } from '@/components/id-card/PakRoyalSmartCard';
-import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass, getSessionRangeInfo } from '@/lib/academicUtils';
+import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass, getSessionRangeInfo, PROGRAM_DURATION_OPTIONS, normalizeProgramDuration, calculateSessionEndFromDuration } from '@/lib/academicUtils';
+
+// Shared Program Duration, Session Start & Session End fields for Student Create/Edit Modals
+function StudentDurationSessionFields({ form, setForm }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="space-y-1">
+        <Label className="text-xs font-bold text-zinc-800">Program Duration</Label>
+        <select
+          value={form.programDuration || ''}
+          onChange={e => {
+            const nextDuration = e.target.value;
+            setForm(prev => {
+              const calcEnd = (prev.sessionStartDate && nextDuration)
+                ? calculateSessionEndFromDuration(prev.sessionStartDate, nextDuration)
+                : '';
+              return {
+                ...prev,
+                programDuration: nextDuration,
+                sessionEndDate: calcEnd || prev.sessionEndDate
+              };
+            });
+          }}
+          className="w-full h-9 rounded-md border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900"
+        >
+          <option value="">-- Select Duration --</option>
+          {PROGRAM_DURATION_OPTIONS.map((opt) => (
+            <option key={opt} value={opt}>{opt}</option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs font-bold text-zinc-800">Session Start</Label>
+        <Input
+          type="date"
+          value={form.sessionStartDate || ''}
+          onChange={e => {
+            const nextStart = e.target.value;
+            setForm(prev => {
+              const calcEnd = (nextStart && prev.programDuration)
+                ? calculateSessionEndFromDuration(nextStart, prev.programDuration)
+                : '';
+              return {
+                ...prev,
+                sessionStartDate: nextStart,
+                sessionEndDate: calcEnd || prev.sessionEndDate
+              };
+            });
+          }}
+          className="bg-white border-zinc-300 text-xs"
+        />
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs font-bold text-zinc-800">Session End</Label>
+        <Input
+          type="date"
+          value={form.sessionEndDate || ''}
+          min={form.sessionStartDate || undefined}
+          onChange={e => setForm(prev => ({ ...prev, sessionEndDate: e.target.value }))}
+          className="bg-white border-zinc-300 text-xs"
+        />
+      </div>
+    </div>
+  );
+}
 
 // Dynamic Real Scannable Verification QR Code Component for Every ID Card
 function StudentCardQR({ rec, size = 52 }) {
@@ -260,6 +324,7 @@ export default function IdCardPage() {
     firstName: '',
     lastName: '',
     academicYear: '2026-2027',
+    programDuration: '',
     sessionStartDate: '',
     sessionEndDate: '',
     className: 'FSC OTT',
@@ -283,6 +348,7 @@ export default function IdCardPage() {
     firstName: '',
     lastName: '',
     academicYear: '2026-2027',
+    programDuration: '',
     sessionStartDate: '',
     sessionEndDate: '',
     className: 'FSC OTT',
@@ -527,6 +593,7 @@ export default function IdCardPage() {
       phone: '',
       gender: 'Male',
       dob: '2008-05-14',
+      programDuration: '',
       sessionStartDate: '',
       sessionEndDate: '',
       studentPhoto: '',
@@ -577,6 +644,7 @@ export default function IdCardPage() {
         firstName: studentForm.firstName.trim(),
         lastName: (studentForm.lastName || '').trim(),
         academicYear: studentForm.academicYear || `${currentYear}-${currentYear + 1}`,
+        programDuration: studentForm.programDuration || undefined,
         sessionStartDate: studentForm.sessionStartDate || undefined,
         sessionEndDate: studentForm.sessionEndDate || undefined,
         className: studentForm.className || 'FSC OTT',
@@ -628,6 +696,7 @@ export default function IdCardPage() {
       firstName: student.firstName || '',
       lastName: student.lastName || '',
       academicYear: student.academicYear || `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
+      programDuration: normalizeProgramDuration(student.programDuration || student.duration || '') || '',
       sessionStartDate: student.sessionStartDate ? String(student.sessionStartDate).slice(0, 10) : '',
       sessionEndDate: student.sessionEndDate ? String(student.sessionEndDate).slice(0, 10) : '',
       className: student.className || 'FSC OTT',
@@ -687,6 +756,7 @@ export default function IdCardPage() {
         firstName: editStudentForm.firstName.trim(),
         lastName: (editStudentForm.lastName || '').trim(),
         academicYear: editStudentForm.academicYear || `${currentYear}-${currentYear + 1}`,
+        programDuration: editStudentForm.programDuration || '',
         sessionStartDate: editStudentForm.sessionStartDate || null,
         sessionEndDate: editStudentForm.sessionEndDate || null,
         className: editStudentForm.className || 'FSC OTT',
@@ -1039,6 +1109,12 @@ export default function IdCardPage() {
               <div className="flex justify-between items-center">
                 <span className="text-zinc-400 font-semibold">DOB:</span>
                 <span className="text-zinc-800 font-medium">{dob}</span>
+              </div>
+            )}
+            {getSessionRangeInfo(rec).duration && (
+              <div className="flex justify-between items-center">
+                <span className="text-zinc-400 font-semibold">Duration:</span>
+                <span className="text-emerald-700 font-bold truncate max-w-[140px]">{getSessionRangeInfo(rec).duration}</span>
               </div>
             )}
             <div className="flex justify-between items-center">
@@ -1735,28 +1811,8 @@ export default function IdCardPage() {
                   </div>
                 </div>
 
-                {/* Session Start & Session End */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-800">Session Start</Label>
-                    <Input
-                      type="date"
-                      value={studentForm.sessionStartDate || ''}
-                      onChange={e => setStudentForm({ ...studentForm, sessionStartDate: e.target.value })}
-                      className="bg-white border-zinc-300 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-800">Session End</Label>
-                    <Input
-                      type="date"
-                      value={studentForm.sessionEndDate || ''}
-                      min={studentForm.sessionStartDate || undefined}
-                      onChange={e => setStudentForm({ ...studentForm, sessionEndDate: e.target.value })}
-                      className="bg-white border-zinc-300 text-xs"
-                    />
-                  </div>
-                </div>
+                {/* Program Duration, Session Start & Session End */}
+                <StudentDurationSessionFields form={studentForm} setForm={setStudentForm} />
 
                 {/* Choose Design Template */}
                 <div className="space-y-1.5 pt-2 border-t border-zinc-200">
@@ -2050,28 +2106,8 @@ export default function IdCardPage() {
                   </div>
                 </div>
 
-                {/* Session Start & Session End */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-800">Session Start</Label>
-                    <Input
-                      type="date"
-                      value={editStudentForm.sessionStartDate || ''}
-                      onChange={e => setEditStudentForm({ ...editStudentForm, sessionStartDate: e.target.value })}
-                      className="bg-white border-zinc-300 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-800">Session End</Label>
-                    <Input
-                      type="date"
-                      value={editStudentForm.sessionEndDate || ''}
-                      min={editStudentForm.sessionStartDate || undefined}
-                      onChange={e => setEditStudentForm({ ...editStudentForm, sessionEndDate: e.target.value })}
-                      className="bg-white border-zinc-300 text-xs"
-                    />
-                  </div>
-                </div>
+                {/* Program Duration, Session Start & Session End */}
+                <StudentDurationSessionFields form={editStudentForm} setForm={setEditStudentForm} />
 
                 {/* Choose Design Template */}
                 <div className="space-y-1.5 pt-2 border-t border-zinc-200">
