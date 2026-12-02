@@ -249,15 +249,18 @@ function StudentProfileContent() {
     const fatherCnicVal = formatCnic(student.fatherCnic) || student.fatherCnic || '—';
     const joining = student.joiningDate || student.admissionDate || '—';
 
-    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Student Profile - ${fullName}</title>
+    const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Student Profile - ${fullName} - Pak Royal College</title>
 <style>@page{size:A4;margin:12mm 15mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact!important}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#09090b;background:#fff;margin:0;padding:20px;font-size:11px}
-.header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #09090b;padding-bottom:10px;margin-bottom:16px}
-.brand{font-size:16px;font-weight:900;text-transform:uppercase;letter-spacing:-0.3px}
-.brand-sub{font-size:10px;color:#52525b;margin-top:2px}
+.header{display:flex;justify-content:space-between;align-items:center;border-bottom:2.5px solid #084A86;padding-bottom:10px;margin-bottom:16px}
+.brand-wrap{display:flex;align-items:center;gap:10px}
+.brand-logo{width:46px;height:46px;object-fit:contain;border-radius:50%;border:1px solid #dbeafe;padding:2px}
+.brand{font-size:17px;font-weight:900;text-transform:uppercase;letter-spacing:-0.3px;color:#084A86}
+.brand-sub{font-size:9.5px;color:#52525b;margin-top:2px}
 .meta{text-align:right;font-size:10px;color:#52525b}
 .hero{display:flex;align-items:center;gap:16px;background:#f4f4f5;border-radius:12px;padding:14px;margin-bottom:20px}
-.avatar{width:60px;height:60px;border-radius:12px;background:#09090b;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:900;flex-shrink:0}
+.avatar{width:60px;height:60px;border-radius:12px;background:#084A86;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:900;flex-shrink:0}
 .hero-name{font-size:17px;font-weight:900;margin:0 0 6px}
 .badge{display:inline-block;background:#09090b;color:#fff;font-size:9px;font-weight:700;padding:2px 8px;border-radius:20px;margin-right:4px}
 .section-title{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:#52525b;border-bottom:1px solid #e4e4e7;padding-bottom:5px;margin:16px 0 8px}
@@ -265,16 +268,24 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
 .row{display:flex;padding:5px 0;border-bottom:1px solid #f4f4f5}
 .lbl{color:#71717a;font-size:9.5px;min-width:120px;font-weight:700;text-transform:uppercase;letter-spacing:0.3px}
 .val{color:#09090b;font-weight:600;font-size:10.5px}
-.footer{margin-top:20px;border-top:1px solid #e4e4e7;padding-top:8px;display:flex;justify-content:space-between;font-size:9px;color:#71717a}
+.footer{margin-top:20px;border-top:2px solid #084A86;padding-top:8px;display:flex;justify-content:space-between;font-size:9px;color:#52525b}
 </style></head><body>
 <div class="header">
-  <div><div class="brand">STOOFI School Management ERP</div><div class="brand-sub">Official Student Profile Record</div></div>
-  <div class="meta"><div>Printed: <strong>${now}</strong></div></div>
+  <div class="brand-wrap">
+    ${origin ? `<img src="${origin}/pak-royal-badge.png" alt="Pak Royal College" class="brand-logo" onerror="this.style.display='none'" />` : ''}
+    <div>
+      <div class="brand">PAK ROYAL COLLEGE</div>
+      <div class="brand-sub">Lal Puli Stop, Main Jaranwala Road, Sharaqpur Sharif, District Sheikhupura</div>
+      <div class="brand-sub">Contact: 03 111 444 810 &bull; Email: info@pakroyalcollege.edu.pk &bull; www.pakroyalcollege.edu.pk</div>
+    </div>
+  </div>
+  <div class="meta"><div>Printed on: <strong>${now}</strong></div><div>Official Student Profile</div></div>
 </div>
 <div class="hero">
   <div class="avatar">${getInitials(student)}</div>
   <div>
     <div class="hero-name">${fullName}</div>
+    <span class="badge">${student.rollNo||'—'}</span>
     <span class="badge">${student.admissionNo||'—'}</span>
     <span class="badge">${student.className||''} ${student.section||''}</span>
     <span class="badge">${student.gender||'—'}</span>
@@ -323,8 +334,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
   <div class="row"><span class="lbl">Guardian Phone</span><span class="val">${student.guardianPhone||'—'}</span></div>
 </div>
 <div class="footer">
-  <span>Official Document — Stoofi ERP System</span>
-  <span>Confidential &copy; ${yr} Stoofi PRO. All Rights Reserved.</span>
+  <span><strong>Pak Royal College</strong> &mdash; Official Institutional &amp; Student Profile Record</span>
+  <span>Ph: 03 111 444 810 &bull; www.pakroyalcollege.edu.pk &bull; &copy; ${yr} Pak Royal College</span>
 </div>
 </body></html>`);
     win.document.close();

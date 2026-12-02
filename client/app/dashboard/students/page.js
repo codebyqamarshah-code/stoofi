@@ -307,10 +307,11 @@ export default function StudentListPage() {
   };
 
   const exportData = displayStudents.map(s => ({
-    'Admission No': s.admissionNo,
+    'Roll No': s.rollNo || '-',
+    'Admission No': s.admissionNo || '-',
     Name: `${s.firstName} ${s.lastName || ''}`.trim(),
     'Father Name': s.fatherName || '-',
-    'Date of Birth': s.dob || '-',
+    'Date of Birth': formatDateDMY(s.dob),
     'Class(Section)': `${s.className || ''} (${s.section || ''})`,
     Gender: s.gender || '-',
     Phone: s.phone || '-'
@@ -443,7 +444,7 @@ export default function StudentListPage() {
               />
             </div>
             
-            <TableExportToolbar data={exportData} filename="Stoofi_Students" title="Student Directory Report" />
+            <TableExportToolbar data={exportData} filename="PakRoyal_Students" title="Student Directory Report" />
           </div>
         </div>
         
@@ -489,7 +490,7 @@ export default function StudentListPage() {
                     title={isAllSelected ? 'Deselect All' : 'Select All'}
                   />
                 </th>
-                <th className="px-4 py-3.5">Admission No</th>
+                <th className="px-4 py-3.5">Roll No / Adm No</th>
                 <th className="px-4 py-3.5">Name</th>
                 <th className="px-4 py-3.5">Father Name</th>
                 <th className="px-4 py-3.5">Date Of Birth</th>
@@ -529,7 +530,10 @@ export default function StudentListPage() {
                           className="h-4 w-4 rounded border-zinc-300 accent-zinc-900 cursor-pointer"
                         />
                       </td>
-                      <td className="px-4 py-3.5 font-bold text-zinc-900">{student.admissionNo || '-'}</td>
+                      <td className="px-4 py-3.5">
+                        <div className="font-bold text-zinc-900 font-mono leading-tight">{student.rollNo || '-'}</div>
+                        <div className="text-[11px] font-medium text-zinc-500 font-mono mt-0.5">Adm: {student.admissionNo || '-'}</div>
+                      </td>
                       <td className="px-4 py-3.5">
                         <Link href={`/dashboard/students/${student._id}`} className="flex items-center gap-3 group">
                           <StudentAvatar
@@ -576,6 +580,7 @@ export default function StudentListPage() {
                           <Button
                             onClick={() => {
                               const row = {
+                                'Roll No': student.rollNo || '—',
                                 'Admission No': student.admissionNo || '—',
                                 'Full Name': `${student.firstName || ''} ${student.lastName || ''}`.trim(),
                                 'Father Name': student.fatherName || '—',
@@ -590,7 +595,6 @@ export default function StudentListPage() {
                                 'Address': student.currentAddress || student.address || '—',
                                 'Blood Group': student.bloodGroup || '—',
                                 'Religion': student.religion || '—',
-                                'Roll No': student.rollNo || '—',
                                 'Father Phone': student.fatherPhone || '—',
                                 'Emergency Contact': student.emergencyContact || '—',
                                 'Joining Date': formatDateDMY(student.joiningDate || student.admissionDate),

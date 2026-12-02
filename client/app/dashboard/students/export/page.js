@@ -129,8 +129,8 @@ export default function StudentExportPage() {
     return filteredStudents.map((s, idx) => {
       const row = {
         '#': idx + 1,
-        'Admission No': s.admissionNo || '-',
         'Roll No': s.rollNo || '-',
+        'Admission No': s.admissionNo || '-',
         'Student Name': `${s.firstName || ''} ${s.lastName || ''}`.trim(),
         'Class': s.className || '-',
         'Section': s.section || '-',
@@ -160,15 +160,15 @@ export default function StudentExportPage() {
   }, [filteredStudents, includeParents, includeContact, includeAddress]);
 
   const handleExportExcel = () => {
-    exportToExcel(formattedExportData, 'Stoofi_Students_Official_Export', 'Students');
+    exportToExcel(formattedExportData, 'PakRoyal_Students_Official_Export', 'Students');
   };
 
   const handleExportCSV = () => {
-    exportToCSV(formattedExportData, 'Stoofi_Students_Official_Export');
+    exportToCSV(formattedExportData, 'PakRoyal_Students_Official_Export');
   };
 
   const handleExportPDF = () => {
-    exportToPDF(formattedExportData, 'Stoofi_Students_Report', 'OFFICIAL STUDENT DIRECTORY REPORT');
+    exportToPDF(formattedExportData, 'PakRoyal_Students_Report', 'OFFICIAL STUDENT DIRECTORY REPORT');
   };
 
   const handlePrint = () => {
@@ -417,10 +417,9 @@ export default function StudentExportPage() {
             <thead className="bg-zinc-100/80 text-zinc-700 uppercase font-bold border-b border-zinc-200">
               <tr>
                 <th className="px-4 py-3">#</th>
-                <th className="px-4 py-3">Admission No</th>
+                <th className="px-4 py-3">Roll No / Adm No</th>
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Class (Sec)</th>
-                <th className="px-4 py-3">Roll No</th>
                 <th className="px-4 py-3">Gender</th>
                 <th className="px-4 py-3">Father Name</th>
                 <th className="px-4 py-3">Phone</th>
@@ -429,20 +428,22 @@ export default function StudentExportPage() {
             <tbody className="divide-y divide-zinc-200 text-zinc-800">
               {loading ? (
                 <tr>
-                  <td colSpan="8" className="px-4 py-8 text-center text-zinc-500">Loading student directory...</td>
+                  <td colSpan="7" className="px-4 py-8 text-center text-zinc-500">Loading student directory...</td>
                 </tr>
               ) : filteredStudents.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="px-4 py-8 text-center text-zinc-500">No students match the current filter criteria.</td>
+                  <td colSpan="7" className="px-4 py-8 text-center text-zinc-500">No students match the current filter criteria.</td>
                 </tr>
               ) : (
                 filteredStudents.slice(0, 10).map((stu, idx) => (
                   <tr key={stu._id || idx} className="hover:bg-zinc-100/70 transition-colors border-b border-zinc-100">
                     <td className="px-4 py-2.5 font-bold text-zinc-500">{idx + 1}</td>
-                    <td className="px-4 py-2.5 font-semibold text-zinc-900">{stu.admissionNo || '-'}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="font-semibold text-zinc-900 font-mono">{stu.rollNo || '-'}</div>
+                      <div className="text-[11px] text-zinc-500 font-mono">Adm: {stu.admissionNo || '-'}</div>
+                    </td>
                     <td className="px-4 py-2.5 font-semibold text-zinc-900">{stu.firstName} {stu.lastName}</td>
                     <td className="px-4 py-2.5 text-zinc-800">{stu.className || '-'} ({stu.section || '-'})</td>
-                    <td className="px-4 py-2.5 text-zinc-800">{stu.rollNo || '-'}</td>
                     <td className="px-4 py-2.5 text-zinc-800">{stu.gender || '-'}</td>
                     <td className="px-4 py-2.5 text-zinc-800">{stu.fatherName || '-'}</td>
                     <td className="px-4 py-2.5 text-zinc-800">{stu.phone || '-'}</td>

@@ -102,22 +102,31 @@ export const exportToPDF = (data, headersOrFilename, titleOrHeaders, maybeFilena
     return;
   }
 
+  const COLLEGE_BRAND = {
+    name: 'PAK ROYAL COLLEGE',
+    address: 'Lal Puli Stop, Main Jaranwala Road, Sharaqpur Sharif, District Sheikhupura',
+    contact: '03 111 444 810',
+    email: 'info@pakroyalcollege.edu.pk',
+    website: 'www.pakroyalcollege.edu.pk',
+    logoPath: '/pak-royal-badge.png'
+  };
+
   let headers = [];
-  let title = 'STOOFI ERP - DATA REPORT';
-  let filename = 'Report';
+  let title = `${COLLEGE_BRAND.name} - OFFICIAL REPORT`;
+  let filename = 'PakRoyal_Report';
 
   if (Array.isArray(headersOrFilename)) {
     headers = headersOrFilename;
-    title = typeof titleOrHeaders === 'string' ? titleOrHeaders : 'STOOFI ERP REPORT';
-    filename = maybeFilename || 'Export';
+    title = typeof titleOrHeaders === 'string' ? titleOrHeaders : `${COLLEGE_BRAND.name} REPORT`;
+    filename = maybeFilename || 'PakRoyal_Export';
   } else if (typeof headersOrFilename === 'string') {
     filename = headersOrFilename;
     title = typeof titleOrHeaders === 'string' ? titleOrHeaders : filename.replace(/_/g, ' ').toUpperCase();
     headers = Object.keys(data[0] || {});
   } else {
     headers = Object.keys(data[0] || {});
-    title = 'STOOFI ERP REPORT';
-    filename = 'Export';
+    title = `${COLLEGE_BRAND.name} REPORT`;
+    filename = 'PakRoyal_Export';
   }
 
   if (!headers || headers.length === 0) {
@@ -129,37 +138,40 @@ export const exportToPDF = (data, headersOrFilename, titleOrHeaders, maybeFilena
     unit: 'mm',
     format: 'a4'
   });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
 
-  // Stoofi Branded Top Banner
-  doc.setFillColor(9, 9, 11); // Black / zinc-950
-  doc.rect(0, 0, doc.internal.pageSize.getWidth(), 18, 'F');
+  // Pak Royal College Top Banner
+  doc.setFillColor(16, 42, 92); // Deep Royal Navy
+  doc.rect(0, 0, pageWidth, 22, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');
-  doc.text('STOOFI SCHOOL MANAGEMENT ERP', 14, 11);
+  doc.text(COLLEGE_BRAND.name, 14, 10);
+
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(219, 234, 254);
+  doc.text(`${COLLEGE_BRAND.address} | Contact: ${COLLEGE_BRAND.contact} | ${COLLEGE_BRAND.website}`, 14, 16.5);
 
   doc.setFontSize(8);
-  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(255, 255, 255);
   const nowStr = new Date().toLocaleString();
-  doc.text(`Generated: ${nowStr}`, doc.internal.pageSize.getWidth() - 14, 11, { align: 'right' });
+  doc.text(`Printed on: ${nowStr}`, pageWidth - 14, 10, { align: 'right' });
+  doc.text(`Total Records: ${data.length}`, pageWidth - 14, 16.5, { align: 'right' });
 
   // Document Title
   doc.setTextColor(24, 24, 27);
-  doc.setFontSize(14);
+  doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');
-  doc.text(title.toUpperCase(), 14, 28);
-
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(113, 113, 122);
-  doc.text(`Total Records: ${data.length}`, 14, 34);
+  doc.text(title.toUpperCase(), 14, 31);
 
   // Table
   doc.autoTable({
     head: [headers],
     body: data.map(item => headers.map(header => (item[header] !== undefined && item[header] !== null ? String(item[header]) : '-'))),
-    startY: 38,
+    startY: 36,
     theme: 'grid',
     styles: {
       fontSize: 8,
@@ -177,25 +189,38 @@ export const exportToPDF = (data, headersOrFilename, titleOrHeaders, maybeFilena
     alternateRowStyles: {
       fillColor: [250, 250, 250]
     },
-    margin: { left: 14, right: 14 }
+    margin: { left: 14, right: 14, bottom: 16 },
+    didDrawPage: (hookData) => {
+      doc.setDrawColor(212, 212, 216);
+      doc.setLineWidth(0.2);
+      doc.line(14, pageHeight - 11, pageWidth - 14, pageHeight - 11);
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `Official Academic Document — ${COLLEGE_BRAND.name}, Sharaqpur Sharif | ${COLLEGE_BRAND.contact} | ${COLLEGE_BRAND.website}`,
+        14,
+        pageHeight - 6.5
+      );
+      doc.text(`Page ${hookData.pageNumber}`, pageWidth - 14, pageHeight - 6.5, { align: 'right' });
+    }
   });
 
   doc.save(`${filename}.pdf`);
 };
 
 /**
- * Print Utility with Stoofi ERP Official Layout
+ * Print Utility with Pak Royal College Official Letterhead & Footer
  * Polymorphic: handles printData(title, data) or printData(data, headers, title)
  */
 export const printData = (arg1, arg2, arg3) => {
   let data = [];
   let headers = [];
-  let title = 'STOOFI SCHOOL ERP REPORT';
+  let title = 'PAK ROYAL COLLEGE - OFFICIAL REPORT';
 
   if (Array.isArray(arg1)) {
     data = arg1;
     headers = Array.isArray(arg2) ? arg2 : Object.keys(data[0] || {});
-    title = typeof arg3 === 'string' ? arg3 : 'STOOFI ERP - OFFICIAL REPORT';
+    title = typeof arg3 === 'string' ? arg3 : 'PAK ROYAL COLLEGE - OFFICIAL REPORT';
   } else if (typeof arg1 === 'string' && Array.isArray(arg2)) {
     title = arg1;
     data = arg2;
@@ -203,7 +228,7 @@ export const printData = (arg1, arg2, arg3) => {
   } else {
     data = Array.isArray(arg2) ? arg2 : [];
     headers = Object.keys(data[0] || {});
-    title = typeof arg1 === 'string' ? arg1 : 'STOOFI ERP REPORT';
+    title = typeof arg1 === 'string' ? arg1 : 'PAK ROYAL COLLEGE - OFFICIAL REPORT';
   }
 
   if (!data || !data.length) {
@@ -218,20 +243,42 @@ export const printData = (arg1, arg2, arg3) => {
   }
 
   const dateStr = new Date().toLocaleString();
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const hasRollCol = headers.includes('Roll No');
+  const hasAdmCol = headers.includes('Admission No');
+  const combineRollAdm = hasRollCol && hasAdmCol;
+
+  const displayHeaders = combineRollAdm
+    ? headers.filter(h => h !== 'Admission No')
+    : headers;
+
+  const safeVal = (val) => (val !== undefined && val !== null && String(val).trim() !== '' ? String(val) : '-');
 
   const tableHtml = `
     <table class="report-table">
       <thead>
         <tr>
-          <th style="width: 40px; text-align: center;">#</th>
-          ${headers.map(h => `<th>${h}</th>`).join('')}
+          <th style="width: 38px; text-align: center;">#</th>
+          ${displayHeaders
+            .map(h => (combineRollAdm && h === 'Roll No' ? '<th>Roll No / Adm No</th>' : `<th>${h}</th>`))
+            .join('')}
         </tr>
       </thead>
       <tbody>
         ${data.map((item, idx) => `
           <tr>
             <td style="text-align: center; color: #71717a; font-weight: bold;">${idx + 1}</td>
-            ${headers.map(h => `<td>${item[h] !== undefined && item[h] !== null && String(item[h]).trim() !== '' ? item[h] : '-'}</td>`).join('')}
+            ${displayHeaders
+              .map(h => {
+                if (combineRollAdm && h === 'Roll No') {
+                  return `<td>
+                    <div style="font-weight: 700; color: #09090b; font-family: monospace;">${safeVal(item['Roll No'])}</div>
+                    <div style="font-size: 9.5px; color: #52525b; font-family: monospace; margin-top: 2px;">Adm: ${safeVal(item['Admission No'])}</div>
+                  </td>`;
+                }
+                return `<td>${safeVal(item[h])}</td>`;
+              })
+              .join('')}
           </tr>
         `).join('')}
       </tbody>
@@ -243,7 +290,7 @@ export const printData = (arg1, arg2, arg3) => {
     <html>
       <head>
         <meta charset="utf-8" />
-        <title>${title} - Stoofi ERP</title>
+        <title>${title} - Pak Royal College</title>
         <style>
           @page {
             size: A4;
@@ -259,43 +306,69 @@ export const printData = (arg1, arg2, arg3) => {
             color: #09090b;
             background: #ffffff;
             margin: 0;
-            padding: 24px;
+            padding: 20px 24px;
             font-size: 11px;
           }
           .header-banner {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-bottom: 2px solid #09090b;
+            gap: 16px;
+            border-bottom: 2.5px solid #084A86;
             padding-bottom: 12px;
             margin-bottom: 16px;
           }
+          .brand-wrap {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+          }
+          .brand-logo {
+            width: 52px;
+            height: 52px;
+            object-fit: contain;
+            border-radius: 50%;
+            border: 1.5px solid #dbeafe;
+            padding: 2px;
+            background: #ffffff;
+            flex-shrink: 0;
+          }
           .brand-title {
-            font-size: 18px;
-            font-weight: 800;
-            letter-spacing: -0.5px;
+            font-size: 19px;
+            font-weight: 900;
+            letter-spacing: -0.3px;
             margin: 0;
             text-transform: uppercase;
+            color: #084A86;
           }
           .brand-subtitle {
             font-size: 10px;
+            color: #3f3f46;
+            margin: 2px 0 0 0;
+            font-weight: 500;
+          }
+          .brand-contact {
+            font-size: 9.5px;
             color: #52525b;
             margin: 2px 0 0 0;
+            font-weight: 600;
           }
           .meta-info {
             text-align: right;
             font-size: 10px;
             color: #52525b;
+            flex-shrink: 0;
           }
           .meta-info strong {
             color: #09090b;
           }
           .report-heading {
             font-size: 14px;
-            font-weight: 700;
+            font-weight: 800;
             margin-bottom: 12px;
             text-transform: uppercase;
-            color: #18181b;
+            color: #09090b;
+            letter-spacing: 0.2px;
           }
           .report-table {
             width: 100%;
@@ -316,26 +389,36 @@ export const printData = (arg1, arg2, arg3) => {
           .report-table td {
             padding: 7px 10px;
             border: 1px solid #e4e4e7;
+            vertical-align: middle;
           }
           .report-table tr:nth-child(even) {
             background-color: #fafafa;
           }
           .footer-note {
-            margin-top: 24px;
-            border-top: 1px solid #e4e4e7;
-            padding-top: 8px;
+            margin-top: 22px;
+            border-top: 2px solid #084A86;
+            padding-top: 10px;
             display: flex;
             justify-content: space-between;
-            font-size: 9px;
-            color: #71717a;
+            align-items: center;
+            gap: 12px;
+            font-size: 9.5px;
+            color: #52525b;
+          }
+          .footer-note strong {
+            color: #084A86;
           }
         </style>
       </head>
       <body>
         <div class="header-banner">
-          <div>
-            <h1 class="brand-title">STOOFI SCHOOL MANAGEMENT ERP</h1>
-            <p class="brand-subtitle">Official Student & Institutional Academic Records</p>
+          <div class="brand-wrap">
+            ${origin ? `<img src="${origin}/pak-royal-badge.png" alt="Pak Royal College" class="brand-logo" onerror="this.style.display='none'" />` : ''}
+            <div>
+              <h1 class="brand-title">PAK ROYAL COLLEGE</h1>
+              <p class="brand-subtitle">Lal Puli Stop, Main Jaranwala Road, Sharaqpur Sharif, District Sheikhupura</p>
+              <p class="brand-contact">Contact: 03 111 444 810 &bull; Email: info@pakroyalcollege.edu.pk &bull; www.pakroyalcollege.edu.pk</p>
+            </div>
           </div>
           <div class="meta-info">
             <div>Printed on: <strong>${dateStr}</strong></div>
@@ -348,8 +431,8 @@ export const printData = (arg1, arg2, arg3) => {
         ${tableHtml}
 
         <div class="footer-note">
-          <span>Official Document generated via Stoofi ERP.</span>
-          <span>Confidential &copy; ${new Date().getFullYear()} Stoofi PRO.</span>
+          <span><strong>Pak Royal College</strong> &mdash; Official Institutional &amp; Student Record</span>
+          <span>Ph: 03 111 444 810 &bull; www.pakroyalcollege.edu.pk &bull; &copy; ${new Date().getFullYear()} Pak Royal College</span>
         </div>
       </body>
     </html>
