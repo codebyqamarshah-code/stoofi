@@ -960,10 +960,29 @@ exports.createAdmission = async (req, res) => {
     const officialAdmissionNo = admGen.admissionNumber;
     const officialRollNo = rollGen.rollNumber;
 
-    const resolvedSessionStart = offering.sessionStartDate || offering.sessionId?.startDate || '';
-    const resolvedSessionEnd = offering.sessionEndDate || offering.sessionId?.endDate || '';
-    const resolvedSessionName = offering.sessionName || offering.sessionId?.name || String(admissionYear);
-    const resolvedDuration = normalizeDuration(offering.duration || offering.programId?.defaultDuration || '') || '';
+    const resolvedDuration = normalizeDuration(body.programDuration || body.duration || offering.duration || offering.programId?.defaultDuration || '') || '';
+    const offYearMatch = String(offering.sessionStartDate || offering.sessionId?.startDate || offering.sessionYear || offering.sessionName || offering.sessionId?.name || '').match(/(?:19|20)\d{2}/);
+    const offeringYear = offYearMatch ? parseInt(offYearMatch[0], 10) : null;
+    const yearsMatch = !offeringYear || Number(offeringYear) === Number(admissionYear);
+
+    const resolvedSessionStart = (body.sessionStartDate !== undefined && String(body.sessionStartDate).trim()) ||
+      (yearsMatch ? (offering.sessionStartDate || offering.sessionId?.startDate || '') : '');
+    const resolvedSessionEnd = (body.sessionEndDate !== undefined && String(body.sessionEndDate).trim()) ||
+      (yearsMatch ? (offering.sessionEndDate || offering.sessionId?.endDate || '') : '');
+    let resolvedSessionName = body.sessionName && String(body.sessionName).trim();
+    if (!resolvedSessionName && resolvedSessionStart && resolvedSessionEnd) {
+      const sy = resolvedSessionStart.match(/(?:19|20)\d{2}/)?.[0];
+      const ey = resolvedSessionEnd.match(/(?:19|20)\d{2}/)?.[0];
+      if (sy && ey) resolvedSessionName = Number(ey) > Number(sy) ? `${sy} - ${ey}` : sy;
+    }
+    if (!resolvedSessionName && yearsMatch && (offering.sessionName || offering.sessionId?.name)) {
+      resolvedSessionName = offering.sessionName || offering.sessionId?.name;
+    }
+    if (!resolvedSessionName) {
+      const durYrs = resolvedDuration.match(/^(\d+)\s*Year/i);
+      const span = durYrs ? Math.max(1, parseInt(durYrs[1], 10)) : 1;
+      resolvedSessionName = `${admissionYear} - ${Number(admissionYear) + span}`;
+    }
 
     // 7. Update or Create Permanent Student Record
     if (isExistingStudent && student) {

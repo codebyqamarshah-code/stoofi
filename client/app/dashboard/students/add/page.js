@@ -17,7 +17,15 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { DobInput } from '@/components/ui/DobInput';
 import academicApi from '@/lib/academicApi';
 import api from '@/services/api';
-import { splitStudentName, getSessionRangeInfo, normalizeProgramDuration } from '@/lib/academicUtils';
+import {
+  splitStudentName,
+  getSessionRangeInfo,
+  normalizeProgramDuration,
+  deriveSessionRangeLabel,
+  syncStudentSessionState,
+  extractYearNumber,
+  PROGRAM_DURATION_OPTIONS
+} from '@/lib/academicUtils';
 
 const STEPS = [
   { id: 1, title: 'Student Identity', icon: User, desc: 'Personal details & ID' },
@@ -66,6 +74,10 @@ function StudentAdmissionWizardInner() {
     studentId: '', // If existing student
     admissionDate: new Date().toISOString().split('T')[0],
     admissionYear: String(new Date().getFullYear()),
+    sessionName: `${new Date().getFullYear()} - ${new Date().getFullYear() + 1}`,
+    programDuration: '',
+    sessionStartDate: '',
+    sessionEndDate: '',
     admissionNo: `ADM${String(new Date().getFullYear()).slice(-2)}0001`,
     rollNo: `PRC${String(new Date().getFullYear()).slice(-2)}0001`,
     previewAdmissionNo: `ADM${String(new Date().getFullYear()).slice(-2)}0001`,
@@ -304,11 +316,27 @@ function StudentAdmissionWizardInner() {
     const year = parseInt(yearVal, 10) || new Date().getFullYear();
     const y2 = String(year).slice(-2);
 
-    setFormData(prev => ({
-      ...prev,
-      admissionYear: String(year),
-      admissionDate: prev.admissionDate ? `${year}-${prev.admissionDate.slice(5) || '08-15'}` : `${year}-08-15`
-    }));
+    setFormData(prev => {
+      const synced = syncStudentSessionState(prev, 'admissionYear', String(year));
+      const existingStartYear = extractYearNumber(synced.sessionStartDate);
+      const clearMismatchedDates = existingStartYear && existingStartYear !== year;
+      const nextStart = clearMismatchedDates ? '' : synced.sessionStartDate;
+      const nextEnd = clearMismatchedDates ? '' : synced.sessionEndDate;
+      return {
+        ...synced,
+        admissionYear: String(year),
+        admissionDate: prev.admissionDate ? `${year}-${prev.admissionDate.slice(5) || '08-15'}` : `${year}-08-15`,
+        sessionStartDate: nextStart,
+        sessionEndDate: nextEnd,
+        sessionName: deriveSessionRangeLabel({
+          academicYear: String(year),
+          sessionStartDate: nextStart,
+          sessionEndDate: nextEnd,
+          programDuration: synced.programDuration,
+          admissionNo: synced.admissionNo
+        })
+      };
+    });
 
     try {
       const res = await academicApi.getNextNumbers(year);
@@ -329,20 +357,56 @@ function StudentAdmissionWizardInner() {
     }
   };
 
-  // Sync fee defaults when an offering is selected
+  // Sync fee defaults & compatible session/duration when an offering is selected
   useEffect(() => {
     if (selectedOffering) {
       const plan = selectedOffering.feePlan || selectedOffering.feeStructure || {};
-      setFormData(p => ({
-        ...p,
-        feeAdmission: plan.admissionFee !== undefined && plan.admissionFee !== 0 ? plan.admissionFee : p.feeAdmission,
-        feeTuition: (plan.tuitionFeePerTerm || plan.tuitionFee) !== undefined && (plan.tuitionFeePerTerm || plan.tuitionFee) !== 0 ? (plan.tuitionFeePerTerm || plan.tuitionFee) : p.feeTuition,
-        feeSecurity: plan.securityDeposit !== undefined && plan.securityDeposit !== 0 ? plan.securityDeposit : p.feeSecurity,
-        feeExam: plan.examFee !== undefined && plan.examFee !== 0 ? plan.examFee : p.feeExam,
-        feeOther: (plan.labFee || plan.labPracticalFee) !== undefined && (plan.labFee || plan.labPracticalFee) !== 0 ? (plan.labFee || plan.labPracticalFee) : p.feeOther
-      }));
+      const offeringDur =
+        normalizeProgramDuration(selectedOffering.duration || selectedOffering.programId?.defaultDuration || '') || '';
+      const offYear = extractYearNumber(
+        selectedOffering.sessionStartDate ||
+          selectedOffering.sessionId?.startDate ||
+          selectedOffering.sessionYear ||
+          selectedOffering.sessionName
+      );
+
+      setFormData(p => {
+        const admYearNum = extractYearNumber(p.admissionYear) || new Date().getFullYear();
+        const yearsMatch = !offYear || offYear === admYearNum;
+        const nextDur = offeringDur || p.programDuration || '';
+        const nextStart = yearsMatch
+          ? (selectedOffering.sessionStartDate || selectedOffering.sessionId?.startDate || '')
+          : '';
+        const nextEnd = yearsMatch
+          ? (selectedOffering.sessionEndDate || selectedOffering.sessionId?.endDate || '')
+          : '';
+
+        return {
+          ...p,
+          ...(isEditMode
+            ? {}
+            : {
+                programDuration: nextDur,
+                sessionStartDate: nextStart,
+                sessionEndDate: nextEnd,
+                sessionName: deriveSessionRangeLabel({
+                  academicYear: String(admYearNum),
+                  sessionName: yearsMatch ? (selectedOffering.sessionName || selectedOffering.sessionId?.name || '') : '',
+                  sessionStartDate: nextStart,
+                  sessionEndDate: nextEnd,
+                  programDuration: nextDur,
+                  admissionNo: p.admissionNo
+                })
+              }),
+          feeAdmission: plan.admissionFee !== undefined && plan.admissionFee !== 0 ? plan.admissionFee : p.feeAdmission,
+          feeTuition: (plan.tuitionFeePerTerm || plan.tuitionFee) !== undefined && (plan.tuitionFeePerTerm || plan.tuitionFee) !== 0 ? (plan.tuitionFeePerTerm || plan.tuitionFee) : p.feeTuition,
+          feeSecurity: plan.securityDeposit !== undefined && plan.securityDeposit !== 0 ? plan.securityDeposit : p.feeSecurity,
+          feeExam: plan.examFee !== undefined && plan.examFee !== 0 ? plan.examFee : p.feeExam,
+          feeOther: (plan.labFee || plan.labPracticalFee) !== undefined && (plan.labFee || plan.labPracticalFee) !== 0 ? (plan.labFee || plan.labPracticalFee) : p.feeOther
+        };
+      });
     }
-  }, [selectedOffering?._id]);
+  }, [selectedOffering?._id, isEditMode]);
 
   // Student Profile Picture Upload Handlers
   const photoInputRef = useRef(null);
@@ -390,7 +454,11 @@ function StudentAdmissionWizardInner() {
     setEditingStudentId(found._id);
     setExistingStudentFound(found);
 
-    const admYear = found.academicYear ? String(found.academicYear).slice(0, 4) : String(new Date().getFullYear());
+    const admYear = String(
+      extractYearNumber(found.academicYear) ||
+      extractYearNumber(found.admissionNo, { allowAdmPrefix: true }) ||
+      new Date().getFullYear()
+    );
 
     setFormData(prev => ({
       ...prev,
@@ -401,6 +469,10 @@ function StudentAdmissionWizardInner() {
       admissionNo: found.admissionNo || prev.admissionNo,
       rollNo: found.rollNo || prev.rollNo,
       admissionYear: admYear,
+      sessionName: found.sessionName || deriveSessionRangeLabel(found),
+      programDuration: normalizeProgramDuration(found.programDuration || found.duration || '') || '',
+      sessionStartDate: found.sessionStartDate ? String(found.sessionStartDate).slice(0, 10) : '',
+      sessionEndDate: found.sessionEndDate ? String(found.sessionEndDate).slice(0, 10) : '',
       admissionDate: found.admissionDate || found.joiningDate || prev.admissionDate,
       studentName: [found.firstName, found.lastName].filter(Boolean).join(' ').trim() || found.fullName || found.studentName || found.name || '',
       firstName: found.firstName || found.studentName || found.name || '',
@@ -672,7 +744,17 @@ function StudentAdmissionWizardInner() {
           photo: formData.studentPhoto || formData.photo || undefined,
           admissionNo: formData.admissionNo.trim(),
           rollNo: formData.rollNo.trim(),
-          academicYear: formData.admissionYear,
+          academicYear: String(formData.admissionYear || '').trim(),
+          sessionName: String(formData.sessionName || '').trim() || deriveSessionRangeLabel({
+            academicYear: formData.admissionYear,
+            sessionStartDate: formData.sessionStartDate,
+            sessionEndDate: formData.sessionEndDate,
+            programDuration: formData.programDuration,
+            admissionNo: formData.admissionNo
+          }),
+          programDuration: formData.programDuration || '',
+          sessionStartDate: formData.sessionStartDate || '',
+          sessionEndDate: formData.sessionEndDate || '',
           admissionDate: formData.admissionDate,
           gender: formData.gender,
           dob: formData.dob || undefined,
@@ -789,6 +871,17 @@ function StudentAdmissionWizardInner() {
         rollNo: formData.rollNo.trim(),
         admissionDate: formData.admissionDate,
         admissionYear: formData.admissionYear,
+        academicYear: String(formData.admissionYear || '').trim(),
+        sessionName: String(formData.sessionName || '').trim() || deriveSessionRangeLabel({
+          academicYear: formData.admissionYear,
+          sessionStartDate: formData.sessionStartDate,
+          sessionEndDate: formData.sessionEndDate,
+          programDuration: formData.programDuration,
+          admissionNo: formData.admissionNo
+        }),
+        programDuration: formData.programDuration || '',
+        sessionStartDate: formData.sessionStartDate || '',
+        sessionEndDate: formData.sessionEndDate || '',
         allowCapacityOverride: formData.allowCapacityOverride,
 
         // Step 4: Qualifications
@@ -1733,7 +1826,7 @@ function StudentAdmissionWizardInner() {
                         </div>
                         <div className="grid grid-cols-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                           <div>Affiliation: <span className="font-medium text-zinc-700 dark:text-zinc-300">{offering.affiliationId?.name || 'Authorized Body'}</span></div>
-                          <div>Session: <span className="font-medium text-zinc-700 dark:text-zinc-300">{getSessionRangeInfo(offering).rangeText}</span></div>
+                          <div>Session: <span className="font-medium text-zinc-700 dark:text-zinc-300">{getSessionRangeInfo(offering).yearsText}</span></div>
                           <div>Duration: <span className="font-medium text-zinc-700 dark:text-zinc-300">{normalizeProgramDuration(offering.duration) || offering.duration || (offering.durationMonths ? `${offering.durationMonths} Months` : '—')}</span></div>
                           <div>
                             Seats: <span className={`font-semibold ${isCapacityFull ? 'text-rose-600' : 'text-emerald-600'}`}>
@@ -1746,6 +1839,96 @@ function StudentAdmissionWizardInner() {
                   })}
                 </div>
               )}
+            </div>
+
+            {/* Student Session & Program Duration (Auto / Manual Override) */}
+            <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/40 dark:bg-blue-950/20 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Label className="text-xs font-bold uppercase tracking-wider text-[#084A86] dark:text-blue-300 block">
+                    Student Session & Duration (ID Card)
+                  </Label>
+                  <p className="text-[11px] text-zinc-500">
+                    Auto-decided from Admission Year ({formData.admissionYear}) & Program Duration — or enter Session manually.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded bg-white dark:bg-zinc-900 border border-blue-200 dark:border-blue-800 text-[#084A86] dark:text-blue-300">
+                    Card Preview: {deriveSessionRangeLabel({
+                      academicYear: formData.admissionYear,
+                      sessionName: formData.sessionName,
+                      sessionStartDate: formData.sessionStartDate,
+                      sessionEndDate: formData.sessionEndDate,
+                      programDuration: formData.programDuration,
+                      admissionNo: formData.admissionNo
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData(prev => ({
+                        ...prev,
+                        sessionName: deriveSessionRangeLabel({
+                          academicYear: prev.admissionYear,
+                          sessionName: '',
+                          sessionStartDate: prev.sessionStartDate,
+                          sessionEndDate: prev.sessionEndDate,
+                          programDuration: prev.programDuration,
+                          admissionNo: prev.admissionNo
+                        })
+                      }))
+                    }
+                    className="text-[11px] font-bold px-2.5 py-1 rounded bg-[#084A86] text-white hover:bg-[#063a6b] transition-colors"
+                  >
+                    Auto Decide
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <Label className="text-xs font-semibold">Session (Manual / Auto)</Label>
+                  <Input
+                    type="text"
+                    value={formData.sessionName || ''}
+                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionName', e.target.value))}
+                    placeholder="e.g. 2025 - 2026"
+                    className="mt-1 text-xs h-9 font-mono font-bold text-[#084A86]"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-semibold">Program Duration</Label>
+                  <select
+                    value={formData.programDuration || ''}
+                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'programDuration', e.target.value))}
+                    className="w-full mt-1 text-xs h-9 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3"
+                  >
+                    <option value="">-- Select Duration --</option>
+                    {PROGRAM_DURATION_OPTIONS.map(opt => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <Label className="text-xs font-semibold">Session Start (Optional)</Label>
+                  <Input
+                    type="date"
+                    value={formData.sessionStartDate || ''}
+                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value))}
+                    className="mt-1 text-xs h-9"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-semibold">Session End (Optional)</Label>
+                  <Input
+                    type="date"
+                    value={formData.sessionEndDate || ''}
+                    min={formData.sessionStartDate || undefined}
+                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value))}
+                    className="mt-1 text-xs h-9"
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Batch, Section, Shift, Admission Type */}

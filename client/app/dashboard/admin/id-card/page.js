@@ -48,67 +48,94 @@ import { getPublicVerificationUrl, formatStudentRollNo, getPhotoUrl, formatDateD
 import StudentAvatar from '@/components/student/StudentAvatar';
 import QRCode from 'qrcode';
 import { PakRoyalCardFront, PakRoyalCardBack, PakRoyalCardBoth } from '@/components/id-card/PakRoyalSmartCard';
-import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass, getSessionRangeInfo, PROGRAM_DURATION_OPTIONS, normalizeProgramDuration, calculateSessionEndFromDuration } from '@/lib/academicUtils';
+import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass, getSessionRangeInfo, deriveSessionRangeLabel, syncStudentSessionState, PROGRAM_DURATION_OPTIONS, normalizeProgramDuration, calculateSessionEndFromDuration } from '@/lib/academicUtils';
 
-// Shared Program Duration, Session Start & Session End fields for Student Create/Edit Modals
+// Shared Academic Year, Manual/Auto Session, Program Duration, Session Start & Session End fields for Student Create/Edit Modals
 function StudentDurationSessionFields({ form, setForm }) {
+  const previewYears = deriveSessionRangeLabel(form);
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-      <div className="space-y-1">
-        <Label className="text-xs font-bold text-zinc-800">Program Duration</Label>
-        <select
-          value={form.programDuration || ''}
-          onChange={e => {
-            const nextDuration = e.target.value;
-            setForm(prev => {
-              const calcEnd = (prev.sessionStartDate && nextDuration)
-                ? calculateSessionEndFromDuration(prev.sessionStartDate, nextDuration)
-                : '';
-              return {
+    <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#084A86]">
+          Academic Session & Duration
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-blue-200 text-[#084A86] font-mono">
+            Card Session: {previewYears}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              setForm(prev => ({
                 ...prev,
-                programDuration: nextDuration,
-                sessionEndDate: calcEnd || prev.sessionEndDate
-              };
-            });
-          }}
-          className="w-full h-9 rounded-md border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900"
-        >
-          <option value="">-- Select Duration --</option>
-          {PROGRAM_DURATION_OPTIONS.map((opt) => (
-            <option key={opt} value={opt}>{opt}</option>
-          ))}
-        </select>
+                sessionName: deriveSessionRangeLabel({ ...prev, sessionName: '' })
+              }))
+            }
+            className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#084A86] text-white hover:bg-[#063a6b] transition-colors"
+            title="Auto-calculate Session from Academic Year, Duration & Dates"
+          >
+            Auto Decide
+          </button>
+        </div>
       </div>
-      <div className="space-y-1">
-        <Label className="text-xs font-bold text-zinc-800">Session Start</Label>
-        <Input
-          type="date"
-          value={form.sessionStartDate || ''}
-          onChange={e => {
-            const nextStart = e.target.value;
-            setForm(prev => {
-              const calcEnd = (nextStart && prev.programDuration)
-                ? calculateSessionEndFromDuration(nextStart, prev.programDuration)
-                : '';
-              return {
-                ...prev,
-                sessionStartDate: nextStart,
-                sessionEndDate: calcEnd || prev.sessionEndDate
-              };
-            });
-          }}
-          className="bg-white border-zinc-300 text-xs"
-        />
-      </div>
-      <div className="space-y-1">
-        <Label className="text-xs font-bold text-zinc-800">Session End</Label>
-        <Input
-          type="date"
-          value={form.sessionEndDate || ''}
-          min={form.sessionStartDate || undefined}
-          onChange={e => setForm(prev => ({ ...prev, sessionEndDate: e.target.value }))}
-          className="bg-white border-zinc-300 text-xs"
-        />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+        <div className="space-y-1">
+          <Label className="text-xs font-bold text-zinc-800">Academic Year</Label>
+          <Input
+            type="text"
+            value={form.academicYear || ''}
+            onChange={e => setForm(prev => syncStudentSessionState(prev, 'academicYear', e.target.value))}
+            placeholder="e.g. 2025"
+            className="bg-white border-zinc-300 text-xs font-mono"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-xs font-bold text-zinc-800">Session (Years on Card)</Label>
+          <Input
+            type="text"
+            value={form.sessionName || ''}
+            onChange={e => setForm(prev => syncStudentSessionState(prev, 'sessionName', e.target.value))}
+            placeholder="e.g. 2025 - 2026"
+            className="bg-white border-zinc-300 text-xs font-mono font-semibold text-[#084A86]"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-xs font-bold text-zinc-800">Program Duration</Label>
+          <select
+            value={form.programDuration || ''}
+            onChange={e => setForm(prev => syncStudentSessionState(prev, 'programDuration', e.target.value))}
+            className="w-full h-9 rounded-md border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900"
+          >
+            <option value="">-- Select Duration --</option>
+            {PROGRAM_DURATION_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>{opt}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-xs font-bold text-zinc-800">Session Start</Label>
+          <Input
+            type="date"
+            value={form.sessionStartDate || ''}
+            onChange={e => setForm(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value))}
+            className="bg-white border-zinc-300 text-xs"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label className="text-xs font-bold text-zinc-800">Session End</Label>
+          <Input
+            type="date"
+            value={form.sessionEndDate || ''}
+            min={form.sessionStartDate || undefined}
+            onChange={e => setForm(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value))}
+            className="bg-white border-zinc-300 text-xs"
+          />
+        </div>
       </div>
     </div>
   );
@@ -323,7 +350,8 @@ export default function IdCardPage() {
   const [studentForm, setStudentForm] = useState({
     firstName: '',
     lastName: '',
-    academicYear: '2026-2027',
+    academicYear: String(new Date().getFullYear()),
+    sessionName: `${new Date().getFullYear()} - ${new Date().getFullYear() + 1}`,
     programDuration: '',
     sessionStartDate: '',
     sessionEndDate: '',
@@ -347,7 +375,8 @@ export default function IdCardPage() {
   const [editStudentForm, setEditStudentForm] = useState({
     firstName: '',
     lastName: '',
-    academicYear: '2026-2027',
+    academicYear: String(new Date().getFullYear()),
+    sessionName: `${new Date().getFullYear()} - ${new Date().getFullYear() + 1}`,
     programDuration: '',
     sessionStartDate: '',
     sessionEndDate: '',
@@ -584,7 +613,8 @@ export default function IdCardPage() {
     setStudentForm({
       firstName: '',
       lastName: '',
-      academicYear: `${currentYear}-${currentYear + 1}`,
+      academicYear: String(currentYear),
+      sessionName: `${currentYear} - ${currentYear + 1}`,
       className: 'FSC OTT',
       section: 'Section A',
       rollNo: String(nextRoll),
@@ -643,10 +673,11 @@ export default function IdCardPage() {
         themeStyle: studentForm.cardTemplate || 'classic-navy',
         firstName: studentForm.firstName.trim(),
         lastName: (studentForm.lastName || '').trim(),
-        academicYear: studentForm.academicYear || `${currentYear}-${currentYear + 1}`,
-        programDuration: studentForm.programDuration || undefined,
-        sessionStartDate: studentForm.sessionStartDate || undefined,
-        sessionEndDate: studentForm.sessionEndDate || undefined,
+        academicYear: String(studentForm.academicYear || '').trim() || String(currentYear),
+        sessionName: String(studentForm.sessionName || '').trim() || deriveSessionRangeLabel(studentForm),
+        programDuration: studentForm.programDuration || '',
+        sessionStartDate: studentForm.sessionStartDate || '',
+        sessionEndDate: studentForm.sessionEndDate || '',
         className: studentForm.className || 'FSC OTT',
         section: studentForm.section || 'Section A',
         gender: studentForm.gender || 'Male',
@@ -691,14 +722,21 @@ export default function IdCardPage() {
 
   // Open Edit Student ID Card Modal
   const handleOpenEditStudent = (student) => {
+    const info = getSessionRangeInfo(student);
+    const resolvedYear =
+      extractYearNumber(student.academicYear) ||
+      extractYearNumber(student.admissionNo, { allowAdmPrefix: true }) ||
+      student.academicYear ||
+      String(new Date().getFullYear());
     setEditingStudent(student);
     setEditStudentForm({
       firstName: student.firstName || '',
       lastName: student.lastName || '',
-      academicYear: student.academicYear || `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
-      programDuration: normalizeProgramDuration(student.programDuration || student.duration || '') || '',
-      sessionStartDate: student.sessionStartDate ? String(student.sessionStartDate).slice(0, 10) : '',
-      sessionEndDate: student.sessionEndDate ? String(student.sessionEndDate).slice(0, 10) : '',
+      academicYear: String(resolvedYear),
+      sessionName: info.yearsText,
+      programDuration: info.duration || normalizeProgramDuration(student.programDuration || student.duration || '') || '',
+      sessionStartDate: info.startRaw ? String(info.startRaw).slice(0, 10) : '',
+      sessionEndDate: info.endRaw ? String(info.endRaw).slice(0, 10) : '',
       className: student.className || 'FSC OTT',
       section: student.section || 'Section A',
       rollNo: String(student.rollNo || ''),
@@ -755,10 +793,11 @@ export default function IdCardPage() {
         themeStyle: editStudentForm.cardTemplate || 'classic-navy',
         firstName: editStudentForm.firstName.trim(),
         lastName: (editStudentForm.lastName || '').trim(),
-        academicYear: editStudentForm.academicYear || `${currentYear}-${currentYear + 1}`,
+        academicYear: String(editStudentForm.academicYear || '').trim() || String(currentYear),
+        sessionName: String(editStudentForm.sessionName || '').trim() || deriveSessionRangeLabel(editStudentForm),
         programDuration: editStudentForm.programDuration || '',
-        sessionStartDate: editStudentForm.sessionStartDate || null,
-        sessionEndDate: editStudentForm.sessionEndDate || null,
+        sessionStartDate: editStudentForm.sessionStartDate || '',
+        sessionEndDate: editStudentForm.sessionEndDate || '',
         className: editStudentForm.className || 'FSC OTT',
         section: editStudentForm.section || 'Section A',
         gender: editStudentForm.gender || 'Male',
@@ -1119,7 +1158,7 @@ export default function IdCardPage() {
             )}
             <div className="flex justify-between items-center">
               <span className="text-zinc-400 font-semibold">Session:</span>
-              <span className="text-[#084A86] font-bold truncate max-w-[140px]">{getSessionRangeInfo(rec).rangeText}</span>
+              <span className="text-[#084A86] font-bold truncate max-w-[140px]">{getSessionRangeInfo(rec).yearsText}</span>
             </div>
             {showFatherName && fatherName && (
               <div className="flex justify-between items-center">

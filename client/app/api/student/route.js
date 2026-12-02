@@ -416,6 +416,20 @@ export async function POST(req) {
       admissionNo: String(dataObj.admissionNo).trim(),
       rollNo: String(dataObj.rollNo).trim(),
       academicYear: dataObj.academicYear || `${targetYear}`,
+      sessionName: dataObj.sessionName || (() => {
+        const yMatch = String(dataObj.academicYear || '').match(/((?:19|20)\d{2})\s*[-–—\/]+\s*(\d{2,4})/);
+        if (yMatch) {
+          const ey = yMatch[2].length === 2 ? Math.floor(Number(yMatch[1]) / 100) * 100 + Number(yMatch[2]) : Number(yMatch[2]);
+          return `${yMatch[1]} - ${ey}`;
+        }
+        const syMatch = String(dataObj.sessionStartDate || '').match(/(?:19|20)\d{2}/);
+        const eyMatch = String(dataObj.sessionEndDate || '').match(/(?:19|20)\d{2}/);
+        if (syMatch && eyMatch && Number(eyMatch[0]) > Number(syMatch[0])) return `${syMatch[0]} - ${eyMatch[0]}`;
+        const yrNum = Number(String(dataObj.academicYear || '').match(/(?:19|20)\d{2}/)?.[0] || targetYear);
+        const durY = String(dataObj.programDuration || '').match(/^(\d+)\s*Year/i);
+        const span = durY ? Math.max(1, parseInt(durY[1], 10)) : 1;
+        return `${yrNum} - ${yrNum + span}`;
+      })(),
       className: dataObj.className || 'FSC OTT',
       section: dataObj.section || 'A',
       admissionDate: dataObj.admissionDate || '',

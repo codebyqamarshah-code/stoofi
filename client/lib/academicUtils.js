@@ -338,16 +338,253 @@ export function splitStudentName(rawName, explicitLastName = '') {
 }
 
 /**
- * Resolves formatted Session Start, Session End, duration, and fallback display text for ID cards & UI.
+ * Extracts a 4-digit year integer (19xx/20xx) from a year string, date, or ADM25/PRC26 code.
+ */
+export function extractYearNumber(value, { allowAdmPrefix = false } = {}) {
+  if (value === undefined || value === null || value === '') return null;
+  const str = String(value).trim();
+  if (!str) return null;
+
+  const fullMatch = str.match(/(?:19|20)\d{2}/);
+  if (fullMatch) return parseInt(fullMatch[0], 10);
+
+  if (allowAdmPrefix) {
+    const codeMatch = str.match(/^(?:ADM|PRC|STD)[A-Z-]*(\d{2})\d{3,}/i);
+    if (codeMatch) return 2000 + parseInt(codeMatch[1], 10);
+  }
+  return null;
+}
+
+/**
+ * Parses a year pair like "2025 - 2026", "2025-27", or "2025–2027" into { startYear, endYear, text }.
+ */
+export function parseSessionYearPair(value) {
+  if (!value) return null;
+  const str = String(value).trim();
+  const match = str.match(/((?:19|20)\d{2})\s*[-–—\/]+\s*(\d{2,4})/);
+  if (!match) return null;
+  const startYear = parseInt(match[1], 10);
+  let endYear = parseInt(match[2], 10);
+  if (match[2].length === 2) {
+    endYear = Math.floor(startYear / 100) * 100 + endYear;
+  }
+  if (!Number.isFinite(startYear) || !Number.isFinite(endYear) || endYear < startYear) return null;
+  return {
+    startYear,
+    endYear,
+    text: startYear === endYear ? String(startYear) : `${startYear} - ${endYear}`
+  };
+}
+
+/**
+ * Extracts whole-year span (>= 1) from programDuration for deriving default session end year.
+ */
+export function getSessionYearSpan(programDuration) {
+  const norm = normalizeProgramDuration(programDuration) || String(programDuration || '').trim();
+  const yearMatch = norm.match(/^(\d+)\s*Year/i);
+  if (yearMatch) {
+    const yrs = parseInt(yearMatch[1], 10);
+    if (yrs >= 1) return yrs;
+  }
+  return 1;
+}
+
+/**
+ * Computes default ISO session start/end dates from a start year & program duration.
+ */
+export function buildDefaultSessionDates(startYear, programDuration = '') {
+  const yr = extractYearNumber(startYear);
+  if (!yr) return { sessionStartDate: '', sessionEndDate: '' };
+  const sessionStartDate = `${yr}-08-01`;
+  const dur = normalizeProgramDuration(programDuration) || '1 Year';
+  const sessionEndDate = calculateSessionEndFromDuration(sessionStartDate, dur) || `${yr + 1}-06-30`;
+  return { sessionStartDate, sessionEndDate };
+}
+
+/**
+ * Decides the student/offering canonical years-only session string (e.g. "2025 - 2026").
+ * Guards against stale cross-year offering strings (e.g. 2026-2027 on a 2025 student).
+ */
+export function deriveSessionRangeLabel(rec = {}) {
+  if (!rec || typeof rec !== 'object') {
+    const y = new Date().getFullYear();
+    return `${y} - ${y + 1}`;
+  }
+
+  const durRaw = rec.programDuration || rec.duration || '';
+  const span = getSessionYearSpan(durRaw);
+
+  const startRaw = String(rec.sessionStartDate || rec.sessionId?.startDate || '').trim();
+  const endRaw = String(rec.sessionEndDate || rec.sessionId?.endDate || '').trim();
+  const startYearFromDate = extractYearNumber(startRaw);
+  const endYearFromDate = extractYearNumber(endRaw);
+  const dateRangeText =
+    startYearFromDate && endYearFromDate
+      ? endYearFromDate > startYearFromDate
+        ? `${startYearFromDate} - ${endYearFromDate}`
+        : span > 1
+          ? `${startYearFromDate} - ${startYearFromDate + span}`
+          : String(startYearFromDate)
+      : '';
+
+  const academicStartYear =
+    extractYearNumber(rec.academicYear) ||
+    extractYearNumber(rec.admissionNo || rec.admissionNumber, { allowAdmPrefix: true });
+
+  const sessionPair = parseSessionYearPair(rec.sessionName);
+  const academicPair = parseSessionYearPair(rec.academicYear);
+
+  // If explicit sessionName has a year pair and does NOT conflict with academicYear/dates from a different year
+  if (sessionPair) {
+    const conflictsWithAcademic =
+      academicStartYear &&
+      !academicPair &&
+      sessionPair.startYear !== academicStartYear &&
+      (!startYearFromDate || startYearFromDate === academicStartYear);
+
+    if (!conflictsWithAcademic) {
+      return sessionPair.text;
+    }
+  }
+
+  if (dateRangeText && (!academicStartYear || academicPair || startYearFromDate === academicStartYear)) {
+    return dateRangeText;
+  }
+
+  if (academicPair) {
+    return academicPair.text;
+  }
+
+  const startYear =
+    startYearFromDate ||
+    extractYearNumber(rec.academicYear) ||
+    extractYearNumber(rec.sessionName) ||
+    extractYearNumber(rec.admissionNo || rec.admissionNumber, { allowAdmPrefix: true }) ||
+    extractYearNumber(rec.admissionDate || rec.joiningDate) ||
+    new Date().getFullYear();
+
+  return `${startYear} - ${startYear + span}`;
+}
+
+/**
+ * Shared UI helper to keep academicYear, programDuration, sessionStartDate, sessionEndDate, and sessionName in sync.
+ */
+export function syncStudentSessionState(prev, field, rawValue) {
+  const next = { ...prev, [field]: rawValue };
+
+  if (field === 'academicYear' || field === 'admissionYear') {
+    const yr = extractYearNumber(rawValue);
+    const pair = parseSessionYearPair(rawValue);
+    if (pair) {
+      next.sessionName = pair.text;
+    } else if (yr) {
+      const span = getSessionYearSpan(next.programDuration);
+      if (next.sessionStartDate && /^\d{4}-\d{2}-\d{2}/.test(next.sessionStartDate)) {
+        const updatedStart = `${yr}${next.sessionStartDate.slice(4)}`;
+        next.sessionStartDate = updatedStart;
+        const dur = normalizeProgramDuration(next.programDuration) || (span > 1 ? `${span} Year` : '1 Year');
+        const calcEnd = calculateSessionEndFromDuration(updatedStart, dur);
+        if (calcEnd) next.sessionEndDate = calcEnd;
+      }
+      next.sessionName = deriveSessionRangeLabel({
+        academicYear: String(yr),
+        sessionStartDate: next.sessionStartDate,
+        sessionEndDate: next.sessionEndDate,
+        programDuration: next.programDuration,
+        admissionNo: next.admissionNo
+      });
+    }
+    return next;
+  }
+
+  if (field === 'programDuration') {
+    const dur = normalizeProgramDuration(rawValue) || rawValue;
+    next.programDuration = dur;
+    if (next.sessionStartDate && dur) {
+      const calcEnd = calculateSessionEndFromDuration(next.sessionStartDate, dur);
+      if (calcEnd) next.sessionEndDate = calcEnd;
+    }
+    const startYear =
+      extractYearNumber(next.sessionStartDate) ||
+      extractYearNumber(next.academicYear || next.admissionYear) ||
+      extractYearNumber(next.admissionNo, { allowAdmPrefix: true });
+    if (startYear) {
+      const endYear = extractYearNumber(next.sessionEndDate);
+      const span = getSessionYearSpan(dur);
+      next.sessionName =
+        endYear && endYear > startYear ? `${startYear} - ${endYear}` : `${startYear} - ${startYear + span}`;
+    }
+    return next;
+  }
+
+  if (field === 'sessionStartDate') {
+    const nextStart = String(rawValue || '').trim();
+    next.sessionStartDate = nextStart;
+    if (nextStart && next.programDuration) {
+      const calcEnd = calculateSessionEndFromDuration(nextStart, next.programDuration);
+      if (calcEnd) next.sessionEndDate = calcEnd;
+    }
+    const startYear = extractYearNumber(nextStart);
+    if (startYear) {
+      if ('academicYear' in next) next.academicYear = String(startYear);
+      if ('admissionYear' in next) next.admissionYear = String(startYear);
+      const endYear = extractYearNumber(next.sessionEndDate);
+      const span = getSessionYearSpan(next.programDuration);
+      next.sessionName =
+        endYear && endYear > startYear ? `${startYear} - ${endYear}` : `${startYear} - ${startYear + span}`;
+    }
+    return next;
+  }
+
+  if (field === 'sessionEndDate') {
+    const nextEnd = String(rawValue || '').trim();
+    next.sessionEndDate = nextEnd;
+    const startYear =
+      extractYearNumber(next.sessionStartDate) ||
+      extractYearNumber(next.academicYear || next.admissionYear);
+    const endYear = extractYearNumber(nextEnd);
+    if (startYear && endYear) {
+      next.sessionName = endYear > startYear ? `${startYear} - ${endYear}` : String(startYear);
+    }
+    return next;
+  }
+
+  if (field === 'sessionName') {
+    const pair = parseSessionYearPair(rawValue);
+    const yr = pair?.startYear || extractYearNumber(rawValue);
+    if (yr) {
+      if ('academicYear' in next) {
+        next.academicYear = String(yr);
+      }
+      if ('admissionYear' in next) {
+        next.admissionYear = String(yr);
+      }
+      const startYrFromDate = extractYearNumber(next.sessionStartDate);
+      if (startYrFromDate && startYrFromDate !== yr) {
+        next.sessionStartDate = '';
+        next.sessionEndDate = '';
+      }
+    }
+    return next;
+  }
+
+  return next;
+}
+
+/**
+ * Resolves formatted Session Start, Session End, duration, years-only card label (yearsText), and full rangeText.
  */
 export function getSessionRangeInfo(rec) {
   if (!rec) {
+    const y = new Date().getFullYear();
+    const defaultYears = `${y} - ${y + 1}`;
     return {
       startRaw: '',
       endRaw: '',
       startDisplay: '',
       endDisplay: '',
-      rangeText: '2026–2027',
+      yearsText: defaultYears,
+      rangeText: defaultYears,
       hasDates: false,
       duration: ''
     };
@@ -357,11 +594,11 @@ export function getSessionRangeInfo(rec) {
   const endRaw = String(rec.sessionEndDate || rec.sessionId?.endDate || '').trim();
   const startDisplay = formatSessionDateDMY(startRaw);
   const endDisplay = formatSessionDateDMY(endRaw);
-  const fallback = String(rec.sessionName || rec.academicYear || '2026–2027').trim();
+  const yearsText = deriveSessionRangeLabel(rec);
   const rawDuration = rec.programDuration || rec.duration || '';
   const duration = normalizeProgramDuration(rawDuration) || String(rawDuration || '').trim();
 
-  let rangeText = fallback;
+  let rangeText = yearsText;
   if (startDisplay && endDisplay) {
     rangeText = `${startDisplay} – ${endDisplay}`;
   } else if (startDisplay) {
@@ -375,6 +612,7 @@ export function getSessionRangeInfo(rec) {
     endRaw,
     startDisplay,
     endDisplay,
+    yearsText,
     rangeText,
     hasDates: Boolean(startDisplay || endDisplay),
     duration

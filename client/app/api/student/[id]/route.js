@@ -3,6 +3,12 @@ import { connectDB } from '@/lib/db';
 import { Student, StudentEnrollment, FeesInvoice } from '@/lib/models';
 import { authenticateRequest } from '@/lib/authGuard';
 import { enrichStudentsWithLiveSession } from '@/lib/liveSession.service';
+import {
+  deriveSessionRangeLabel,
+  extractYearNumber,
+  parseSessionYearPair,
+  normalizeProgramDuration
+} from '@/lib/academicUtils';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -265,9 +271,121 @@ export async function PUT(req, { params }) {
       };
     }
 
+    const existingStudent = await Student.findById(id).lean();
+    if (!existingStudent) {
+      return NextResponse.json({ success: false, message: 'Student not found' }, { status: 404 });
+    }
+
+    const touchesSessionMeta =
+      dataObj.academicYear !== undefined ||
+      dataObj.sessionName !== undefined ||
+      dataObj.sessionStartDate !== undefined ||
+      dataObj.sessionEndDate !== undefined ||
+      dataObj.programDuration !== undefined;
+
+    if (touchesSessionMeta) {
+      if (dataObj.programDuration !== undefined) {
+        dataObj.programDuration = normalizeProgramDuration(dataObj.programDuration) || String(dataObj.programDuration || '').trim();
+      }
+      const nextYearStr =
+        dataObj.academicYear !== undefined
+          ? String(dataObj.academicYear || '').trim()
+          : String(existingStudent.academicYear || '').trim();
+      const nextDurStr =
+        dataObj.programDuration !== undefined
+          ? String(dataObj.programDuration || '').trim()
+          : String(existingStudent.programDuration || '').trim();
+      let nextStart =
+        dataObj.sessionStartDate !== undefined
+          ? String(dataObj.sessionStartDate || '').trim()
+          : String(existingStudent.sessionStartDate || '').trim();
+      let nextEnd =
+        dataObj.sessionEndDate !== undefined
+          ? String(dataObj.sessionEndDate || '').trim()
+          : String(existingStudent.sessionEndDate || '').trim();
+
+      const incomingSessionName =
+        dataObj.sessionName !== undefined ? String(dataObj.sessionName || '').trim() : undefined;
+      const existingSessionName = String(existingStudent.sessionName || '').trim();
+      const sessionChangedExplicitly =
+        incomingSessionName !== undefined && incomingSessionName !== existingSessionName;
+      const yearChanged =
+        dataObj.academicYear !== undefined &&
+        nextYearStr !== String(existingStudent.academicYear || '').trim();
+
+      if (sessionChangedExplicitly) {
+        const pair = parseSessionYearPair(incomingSessionName);
+        const sessStartYr = pair?.startYear || extractYearNumber(incomingSessionName);
+        if (sessStartYr && dataObj.academicYear === undefined) {
+          dataObj.academicYear = String(sessStartYr);
+        }
+        if (
+          sessStartYr &&
+          dataObj.sessionStartDate === undefined &&
+          dataObj.sessionEndDate === undefined
+        ) {
+          const existingDateStartYr = extractYearNumber(nextStart);
+          if (existingDateStartYr && existingDateStartYr !== sessStartYr) {
+            nextStart = '';
+            nextEnd = '';
+            dataObj.sessionStartDate = '';
+            dataObj.sessionEndDate = '';
+          }
+        }
+      } else {
+        const nextYearNum = extractYearNumber(nextYearStr);
+        if (
+          yearChanged &&
+          nextYearNum &&
+          dataObj.sessionStartDate === undefined &&
+          dataObj.sessionEndDate === undefined
+        ) {
+          const existingDateStartYr = extractYearNumber(nextStart);
+          if (existingDateStartYr && existingDateStartYr !== nextYearNum) {
+            nextStart = '';
+            nextEnd = '';
+            dataObj.sessionStartDate = '';
+            dataObj.sessionEndDate = '';
+          }
+        }
+
+        if (
+          yearChanged ||
+          dataObj.sessionStartDate !== undefined ||
+          dataObj.sessionEndDate !== undefined ||
+          dataObj.programDuration !== undefined ||
+          !existingSessionName
+        ) {
+          dataObj.sessionName = deriveSessionRangeLabel({
+            academicYear: nextYearStr,
+            sessionName: '',
+            sessionStartDate: nextStart,
+            sessionEndDate: nextEnd,
+            programDuration: nextDurStr,
+            admissionNo: existingStudent.admissionNo,
+            admissionDate: existingStudent.admissionDate,
+            joiningDate: existingStudent.joiningDate
+          });
+        }
+      }
+    }
+
     const updated = await Student.findByIdAndUpdate(id, dataObj, { new: true });
     if (!updated) {
       return NextResponse.json({ success: false, message: 'Student not found' }, { status: 404 });
+    }
+
+    if (touchesSessionMeta) {
+      const enrSet = {};
+      if (updated.sessionName !== undefined) enrSet.sessionName = updated.sessionName || '';
+      if (updated.sessionStartDate !== undefined) enrSet.sessionStartDate = updated.sessionStartDate || '';
+      if (updated.sessionEndDate !== undefined) enrSet.sessionEndDate = updated.sessionEndDate || '';
+      if (updated.programDuration !== undefined) enrSet.duration = updated.programDuration || '';
+      const parsedAdmYr = extractYearNumber(updated.academicYear || updated.sessionName);
+      if (parsedAdmYr) enrSet.admissionYear = parsedAdmYr;
+      if (Object.keys(enrSet).length > 0) {
+        await StudentEnrollment.updateMany({ studentId: updated._id }, { $set: enrSet }).catch(() => {});
+      }
     }
 
     // Synchronize FeesInvoice and StudentEnrollment whenever fees are provided
@@ -389,8 +507,10 @@ export async function PUT(req, { params }) {
       }
     }
 
-    const updatedObj = updated ? (updated.toObject ? updated.toObject() : { ...updated._doc }) : updated;
+    let updatedObj = updated ? (updated.toObject ? updated.toObject() : { ...updated._doc }) : updated;
     if (updatedObj) {
+      const [enriched] = await enrichStudentsWithLiveSession([updatedObj]);
+      updatedObj = enriched || updatedObj;
       const p = updatedObj.photo || updatedObj.studentPhoto || '';
       updatedObj.photo = p;
       updatedObj.studentPhoto = p;

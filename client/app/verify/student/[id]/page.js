@@ -8,6 +8,7 @@ import {
   AlertTriangle, Briefcase, RefreshCw 
 } from 'lucide-react';
 import { formatDateDMY, getPhotoUrl, formatStudentRollNo } from '@/lib/utils';
+import { getSessionRangeInfo } from '@/lib/academicUtils';
 import api from '@/services/api';
 
 function formatCnic(val) {
@@ -87,9 +88,10 @@ export default function StudentVerifyPage() {
         if (json?.success && json.data) {
           const d = json.data;
           const isStaff = !!d.isStaff;
-          const yr = d.academicYear ? parseInt(d.academicYear, 10) : 2026;
-          const sessionStr = isNaN(yr) ? '2026–2028' : `${yr}–${yr + 2}`;
-          const expiryStr = isNaN(yr) ? '31/08/2028' : `31/08/${yr + 2}`;
+          const sessionInfo = getSessionRangeInfo(d);
+          const sessionStr = sessionInfo.yearsText;
+          const expiryYearMatch = sessionStr.match(/(\d{4})\s*$/);
+          const expiryStr = sessionInfo.endDisplay || (expiryYearMatch ? `31/08/${expiryYearMatch[1]}` : '31/08/2027');
 
           const studentId = d.admissionNo || d.rollNo || decodedId;
           const rawDigits = String(d.rollNo || d.admissionNo || '').replace(/\D/g, '');
@@ -261,7 +263,7 @@ export default function StudentVerifyPage() {
           {/* Father's Name if student */}
           {s.fatherName ? (
             <div className="py-3 flex items-center justify-between">
-              <span className="text-zinc-400">Father's Name</span>
+              <span className="text-zinc-400">Father&apos;s Name</span>
               <span className="text-zinc-100 font-medium">{s.fatherName}</span>
             </div>
           ) : null}

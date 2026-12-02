@@ -544,8 +544,71 @@ exports.update = async (req, res) => {
       };
     }
 
+    const existingStudent = await Student.findById(req.params.id).lean();
+    if (!existingStudent) return res.status(404).json({ success: false, message: 'Not found' });
+
+    const touchesSessionMeta =
+      dataObj.academicYear !== undefined ||
+      dataObj.sessionName !== undefined ||
+      dataObj.sessionStartDate !== undefined ||
+      dataObj.sessionEndDate !== undefined ||
+      dataObj.programDuration !== undefined;
+
+    if (touchesSessionMeta) {
+      const nextYearStr = dataObj.academicYear !== undefined ? String(dataObj.academicYear).trim() : String(existingStudent.academicYear || '').trim();
+      const nextDurStr = dataObj.programDuration !== undefined ? String(dataObj.programDuration).trim() : String(existingStudent.programDuration || '').trim();
+      let nextStart = dataObj.sessionStartDate !== undefined ? String(dataObj.sessionStartDate || '').trim() : String(existingStudent.sessionStartDate || '').trim();
+      let nextEnd = dataObj.sessionEndDate !== undefined ? String(dataObj.sessionEndDate || '').trim() : String(existingStudent.sessionEndDate || '').trim();
+      const incomingSess = dataObj.sessionName !== undefined ? String(dataObj.sessionName || '').trim() : undefined;
+      const sessionChangedExplicitly = incomingSess !== undefined && incomingSess !== String(existingStudent.sessionName || '').trim();
+      const yearChanged = dataObj.academicYear !== undefined && nextYearStr !== String(existingStudent.academicYear || '').trim();
+
+      if ((yearChanged || sessionChangedExplicitly) && dataObj.sessionStartDate === undefined && dataObj.sessionEndDate === undefined) {
+        const targetStartYr = (sessionChangedExplicitly ? incomingSess : nextYearStr).match(/(?:19|20)\d{2}/)?.[0];
+        const existingDateYr = nextStart.match(/(?:19|20)\d{2}/)?.[0];
+        if (targetStartYr && existingDateYr && targetStartYr !== existingDateYr) {
+          nextStart = '';
+          nextEnd = '';
+          dataObj.sessionStartDate = '';
+          dataObj.sessionEndDate = '';
+        }
+      }
+
+      if (!sessionChangedExplicitly && (yearChanged || dataObj.sessionStartDate !== undefined || dataObj.sessionEndDate !== undefined || dataObj.programDuration !== undefined || !existingStudent.sessionName)) {
+        const sYr = nextStart.match(/(?:19|20)\d{2}/)?.[0];
+        const eYr = nextEnd.match(/(?:19|20)\d{2}/)?.[0];
+        if (sYr && eYr) {
+          dataObj.sessionName = Number(eYr) > Number(sYr) ? `${sYr} - ${eYr}` : sYr;
+        } else {
+          const yPair = nextYearStr.match(/((?:19|20)\d{2})\s*[-–—\/]+\s*(\d{2,4})/);
+          if (yPair) {
+            const ey = yPair[2].length === 2 ? Math.floor(Number(yPair[1]) / 100) * 100 + Number(yPair[2]) : Number(yPair[2]);
+            dataObj.sessionName = `${yPair[1]} - ${ey}`;
+          } else {
+            const baseYr = Number(sYr || nextYearStr.match(/(?:19|20)\d{2}/)?.[0] || new Date().getFullYear());
+            const spanM = nextDurStr.match(/^(\d+)\s*Year/i);
+            const span = spanM ? Math.max(1, parseInt(spanM[1], 10)) : 1;
+            dataObj.sessionName = `${baseYr} - ${baseYr + span}`;
+          }
+        }
+      }
+    }
+
     const data = await Student.findByIdAndUpdate(req.params.id, dataObj, { new: true });
     if (!data) return res.status(404).json({ success: false, message: 'Not found' });
+
+    if (touchesSessionMeta && StudentEnrollment) {
+      const enrSet = {};
+      if (data.sessionName !== undefined) enrSet.sessionName = data.sessionName || '';
+      if (data.sessionStartDate !== undefined) enrSet.sessionStartDate = data.sessionStartDate || '';
+      if (data.sessionEndDate !== undefined) enrSet.sessionEndDate = data.sessionEndDate || '';
+      if (data.programDuration !== undefined) enrSet.duration = data.programDuration || '';
+      const parsedAdmYr = String(data.academicYear || '').match(/(?:19|20)\d{2}/)?.[0];
+      if (parsedAdmYr) enrSet.admissionYear = parseInt(parsedAdmYr, 10);
+      if (Object.keys(enrSet).length > 0) {
+        await StudentEnrollment.updateMany({ studentId: data._id }, { $set: enrSet }).catch(() => {});
+      }
+    }
 
     // Synchronize FeesInvoice whenever fees are provided
     if (hasFeeData && FeesInvoice) {

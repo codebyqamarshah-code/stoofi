@@ -1,5 +1,5 @@
 import { StudentEnrollment, ProgramOffering, AcademicSession, Program, Student } from '@/lib/models';
-import { normalizeProgramDuration } from '@/lib/academicUtils';
+import { normalizeProgramDuration, extractYearNumber, deriveSessionRangeLabel } from '@/lib/academicUtils';
 
 const normalizeStr = (val) => {
   if (!val) return '';
@@ -106,6 +106,11 @@ export async function enrichStudentsWithLiveSession(students) {
       let liveStart = normalizeStr(st.sessionStartDate);
       let liveEnd = normalizeStr(st.sessionEndDate);
       let liveDuration = normalizeProgramDuration(st.programDuration || st.duration || '');
+      const targetYear =
+        extractYearNumber(st.academicYear) ||
+        extractYearNumber(liveSessionName) ||
+        extractYearNumber(st.admissionNo, { allowAdmPrefix: true }) ||
+        extractYearNumber(st.admissionDate || st.joiningDate);
 
       if (enr) {
         const off = enr.offeringId ? offeringById.get(String(enr.offeringId)) : null;
@@ -113,47 +118,78 @@ export async function enrichStudentsWithLiveSession(students) {
                      (enr.sessionId && sessionById.get(String(enr.sessionId))) ||
                      null;
 
-        liveSessionName = normalizeStr(off?.sessionName) || normalizeStr(enr.sessionName) || normalizeStr(sess?.name) || liveSessionName;
-        liveStart = normalizeStr(off?.sessionStartDate) || normalizeStr(enr.sessionStartDate) || normalizeStr(sess?.startDate) || liveStart;
-        liveEnd = normalizeStr(off?.sessionEndDate) || normalizeStr(enr.sessionEndDate) || normalizeStr(sess?.endDate) || liveEnd;
+        const enrYear = extractYearNumber(enr.sessionStartDate || enr.sessionName || enr.admissionYear);
+        const offYear = extractYearNumber(
+          off?.sessionStartDate || off?.sessionYear || off?.sessionName || sess?.startDate || sess?.year || sess?.name
+        );
+        const enrCompatible = !targetYear || !enrYear || enrYear === targetYear;
+        const offCompatible = !targetYear || !offYear || offYear === targetYear;
+
+        if (!liveSessionName) {
+          liveSessionName =
+            (enrCompatible ? normalizeStr(enr.sessionName) : '') ||
+            (offCompatible ? (normalizeStr(off?.sessionName) || normalizeStr(sess?.name)) : '');
+        }
+        if (!liveStart) {
+          liveStart =
+            (enrCompatible ? normalizeStr(enr.sessionStartDate) : '') ||
+            (offCompatible ? (normalizeStr(off?.sessionStartDate) || normalizeStr(sess?.startDate)) : '');
+        }
+        if (!liveEnd) {
+          liveEnd =
+            (enrCompatible ? normalizeStr(enr.sessionEndDate) : '') ||
+            (offCompatible ? (normalizeStr(off?.sessionEndDate) || normalizeStr(sess?.endDate)) : '');
+        }
         liveDuration =
-          normalizeProgramDuration(off?.duration) ||
+          liveDuration ||
           normalizeProgramDuration(enr.duration) ||
-          liveDuration;
+          normalizeProgramDuration(off?.duration);
       } else {
         const { list: progOfferings, prog: matchedProg } = findOfferingsForClass(st.className);
-        const yearMatch = String(st.academicYear || '').match(/\d{4}/);
-        const targetYear = yearMatch ? parseInt(yearMatch[0], 10) : null;
 
-        const matchedOff =
-          (targetYear ? progOfferings.find(o => Number(o.sessionYear) === targetYear) : null) ||
-          progOfferings[0] ||
-          null;
+        const matchedOff = targetYear
+          ? progOfferings.find(o => {
+              const oy = Number(o.sessionYear) || extractYearNumber(o.sessionStartDate || o.sessionName);
+              return oy === targetYear;
+            }) || null
+          : progOfferings[0] || null;
 
         const matchedSess =
           (matchedOff?.sessionId ? sessionById.get(String(matchedOff.sessionId)) : null) ||
           (targetYear ? sessionByYear.get(targetYear) : null) ||
           null;
 
-        if (!liveSessionName) {
+        if (!liveSessionName && matchedOff) {
           liveSessionName = normalizeStr(matchedOff?.sessionName) || normalizeStr(matchedSess?.name);
         }
-        if (!liveStart) {
+        if (!liveStart && matchedOff) {
           liveStart = normalizeStr(matchedOff?.sessionStartDate) || normalizeStr(matchedSess?.startDate);
         }
-        if (!liveEnd) {
+        if (!liveEnd && matchedOff) {
           liveEnd = normalizeStr(matchedOff?.sessionEndDate) || normalizeStr(matchedSess?.endDate);
         }
         if (!liveDuration) {
           liveDuration =
             normalizeProgramDuration(matchedOff?.duration) ||
+            normalizeProgramDuration(progOfferings[0]?.duration) ||
             normalizeProgramDuration(matchedProg?.defaultDuration);
         }
       }
 
+      const canonicalSession = deriveSessionRangeLabel({
+        academicYear: st.academicYear,
+        sessionName: liveSessionName || st.sessionName || '',
+        sessionStartDate: liveStart,
+        sessionEndDate: liveEnd,
+        programDuration: liveDuration,
+        admissionNo: st.admissionNo,
+        admissionDate: st.admissionDate,
+        joiningDate: st.joiningDate
+      });
+
       return {
         ...st,
-        sessionName: liveSessionName || st.sessionName || '',
+        sessionName: canonicalSession,
         sessionStartDate: liveStart || '',
         sessionEndDate: liveEnd || '',
         programDuration: liveDuration || '',

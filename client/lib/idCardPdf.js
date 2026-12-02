@@ -341,7 +341,7 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
       addRow('Roll Number:', rollNo);
       addRow('DOB:', dob);
       if (sessionInfo.duration) addRow('Duration:', sessionInfo.duration, [primaryR, primaryG, primaryB]);
-      addRow('Session:', sessionInfo.rangeText);
+      addRow('Session:', sessionInfo.yearsText);
       if (fatherName) addRow('Guardian:', fatherName);
     } else {
       addRow('Staff ID:', admNo);
@@ -386,7 +386,7 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     const formattedRoll = formatStudentRollNo(rollNo);
     const displayClass = `${className} ${section ? `(${String(section).replace(/^Section\s*/i, '')})` : ''}`.trim();
     const sessionInfo = getSessionRangeInfo(rec);
-    const sessionYear = sessionInfo.rangeText;
+    const sessionYear = sessionInfo.yearsText;
 
     // ────────────────────────────────────────────────────────
     // PAGE 1: FRONT SIDE
@@ -592,17 +592,11 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(3.2);
     doc.setTextColor(slateR, slateG, slateB);
-    doc.text(sessionInfo.hasDates ? 'SESSION (START / END)' : 'SESSION', dividerX + 2.2, boxY + 2.3);
+    doc.text('SESSION', dividerX + 2.2, boxY + 2.3);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(navyR, navyG, navyB);
-    if (sessionInfo.hasDates) {
-      doc.setFontSize(4.2);
-      doc.text(`Start: ${sessionInfo.startDisplay || '—'}`, dividerX + 2.2, boxY + 4.8);
-      doc.text(`End: ${sessionInfo.endDisplay || '—'}`, dividerX + 2.2, boxY + 7.2);
-    } else {
-      doc.setFontSize(5.4);
-      doc.text(sessionYear, dividerX + 2.2, boxY + 6.3);
-    }
+    doc.setFontSize(5.2);
+    doc.text(sessionYear, dividerX + 2.2, boxY + 6.3);
 
     // Footer Bar (Front)
     const footerY = height - 6.5;

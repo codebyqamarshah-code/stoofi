@@ -10,7 +10,12 @@ import {
   Class
 } from '@/lib/models';
 import { ensureAcademicHierarchySeeded } from '@/lib/academicSeed.service';
-import { splitStudentName, normalizeProgramDuration } from '@/lib/academicUtils';
+import {
+  splitStudentName,
+  normalizeProgramDuration,
+  extractYearNumber,
+  deriveSessionRangeLabel
+} from '@/lib/academicUtils';
 import { 
   extractYear, 
   generateAdmissionNumber, 
@@ -76,7 +81,7 @@ export async function POST(req) {
         programCode: 'FSC-OTT',
         categoryName: 'Intermediate / F.Sc',
         campusName: 'Main Campus',
-        sessionName: 'Session 2026-2027',
+        sessionName: `${new Date().getFullYear()} - ${new Date().getFullYear() + 1}`,
         sessionYear: new Date().getFullYear(),
         status: 'Approved',
         isActive: true,
@@ -161,10 +166,29 @@ export async function POST(req) {
     const concessionAmount = parseFloat(incomingFee.concessionDiscount || body.concessionAmount || 0) || 0;
     const netPayable = incomingFee.netPayable !== undefined ? parseFloat(incomingFee.netPayable) || 0 : Math.max(0, totalFee - concessionAmount);
 
-    const resolvedSessionStart = offering.sessionStartDate || offering.sessionId?.startDate || '';
-    const resolvedSessionEnd = offering.sessionEndDate || offering.sessionId?.endDate || '';
-    const resolvedSessionName = offering.sessionName || offering.sessionId?.name || String(admissionYear);
-    const resolvedDuration = normalizeProgramDuration(offering.duration || offering.programId?.defaultDuration || '') || '';
+    const resolvedDuration =
+      normalizeProgramDuration(body.programDuration || body.duration || offering.duration || offering.programId?.defaultDuration || '') || '';
+    const offeringYear = extractYearNumber(
+      offering.sessionStartDate || offering.sessionId?.startDate || offering.sessionYear || offering.sessionName || offering.sessionId?.name
+    );
+    const yearsMatch = !offeringYear || Number(offeringYear) === Number(admissionYear);
+
+    const resolvedSessionStart =
+      (body.sessionStartDate !== undefined && String(body.sessionStartDate).trim()) ||
+      (yearsMatch ? (offering.sessionStartDate || offering.sessionId?.startDate || '') : '');
+    const resolvedSessionEnd =
+      (body.sessionEndDate !== undefined && String(body.sessionEndDate).trim()) ||
+      (yearsMatch ? (offering.sessionEndDate || offering.sessionId?.endDate || '') : '');
+    const resolvedSessionName =
+      (body.sessionName && String(body.sessionName).trim()) ||
+      deriveSessionRangeLabel({
+        academicYear: String(admissionYear),
+        sessionName: yearsMatch ? (offering.sessionName || offering.sessionId?.name || '') : '',
+        sessionStartDate: resolvedSessionStart,
+        sessionEndDate: resolvedSessionEnd,
+        programDuration: resolvedDuration,
+        admissionNo: officialAdmissionNo
+      });
 
     if (isExistingStudent && student) {
       if (body.studentPhoto || body.photo) {

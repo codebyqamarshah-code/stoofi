@@ -34,6 +34,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { DobInput } from '@/components/ui/DobInput';
 import api from '@/services/api';
+import {
+  PROGRAM_DURATION_OPTIONS,
+  deriveSessionRangeLabel,
+  syncStudentSessionState,
+  extractYearNumber
+} from '@/lib/academicUtils';
 
 function formatCnic(val) {
   if (!val) return '';
@@ -67,7 +73,11 @@ function EditStudentPageInner() {
     admissionNo: '',
     rollNo: '',
     studentCode: '',
-    admissionYear: '2026',
+    admissionYear: String(new Date().getFullYear()),
+    sessionName: `${new Date().getFullYear()} - ${new Date().getFullYear() + 1}`,
+    programDuration: '',
+    sessionStartDate: '',
+    sessionEndDate: '',
     admissionDate: '',
     firstName: '',
     lastName: '',
@@ -151,7 +161,15 @@ function EditStudentPageInner() {
           admissionNo: s.admissionNo || '',
           rollNo: s.rollNo || '',
           studentCode: s.studentCode || '',
-          admissionYear: s.academicYear ? String(s.academicYear).slice(0, 4) : '2026',
+          admissionYear: String(
+            extractYearNumber(s.academicYear) ||
+            extractYearNumber(s.admissionNo, { allowAdmPrefix: true }) ||
+            new Date().getFullYear()
+          ),
+          sessionName: s.sessionName || deriveSessionRangeLabel(s),
+          programDuration: s.programDuration || '',
+          sessionStartDate: s.sessionStartDate ? String(s.sessionStartDate).slice(0, 10) : '',
+          sessionEndDate: s.sessionEndDate ? String(s.sessionEndDate).slice(0, 10) : '',
           admissionDate: s.admissionDate || s.joiningDate || '',
           firstName: s.firstName || s.studentName || s.name || '',
           lastName: s.lastName || '',
@@ -388,7 +406,17 @@ function EditStudentPageInner() {
         studentName: fullName,
         admissionNo: formData.admissionNo.trim(),
         rollNo: formData.rollNo.trim(),
-        academicYear: formData.admissionYear,
+        academicYear: String(formData.admissionYear || '').trim(),
+        sessionName: String(formData.sessionName || '').trim() || deriveSessionRangeLabel({
+          academicYear: formData.admissionYear,
+          sessionStartDate: formData.sessionStartDate,
+          sessionEndDate: formData.sessionEndDate,
+          programDuration: formData.programDuration,
+          admissionNo: formData.admissionNo
+        }),
+        programDuration: formData.programDuration || '',
+        sessionStartDate: formData.sessionStartDate || '',
+        sessionEndDate: formData.sessionEndDate || '',
         admissionDate: formData.admissionDate,
         gender: formData.gender,
         dob: formData.dob,
@@ -686,8 +714,9 @@ function EditStudentPageInner() {
                   <Input 
                     type="text" 
                     value={formData.admissionYear} 
-                    onChange={e => handleChange('admissionYear', e.target.value)}
-                    className="bg-white border-zinc-300 text-xs"
+                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'admissionYear', e.target.value))}
+                    placeholder="e.g. 2025"
+                    className="bg-white border-zinc-300 text-xs font-mono"
                   />
                 </div>
 
@@ -1123,6 +1152,96 @@ function EditStudentPageInner() {
                     <option value="Inactive">Inactive</option>
                     <option value="Graduated">Graduated</option>
                   </select>
+                </div>
+              </div>
+
+              {/* Academic Session & Duration Management */}
+              <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3 mt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#084A86]">
+                      Session & Program Duration
+                    </h4>
+                    <p className="text-[11px] text-zinc-500">
+                      Auto-decided from Academic Year, Duration & Dates — or enter Session manually for ID Cards.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded bg-white border border-blue-200 text-[#084A86]">
+                      ID Card Session: {deriveSessionRangeLabel({
+                        academicYear: formData.admissionYear,
+                        sessionName: formData.sessionName,
+                        sessionStartDate: formData.sessionStartDate,
+                        sessionEndDate: formData.sessionEndDate,
+                        programDuration: formData.programDuration,
+                        admissionNo: formData.admissionNo
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData(prev => ({
+                          ...prev,
+                          sessionName: deriveSessionRangeLabel({
+                            academicYear: prev.admissionYear,
+                            sessionName: '',
+                            sessionStartDate: prev.sessionStartDate,
+                            sessionEndDate: prev.sessionEndDate,
+                            programDuration: prev.programDuration,
+                            admissionNo: prev.admissionNo
+                          })
+                        }))
+                      }
+                      className="text-[11px] font-bold px-2.5 py-1 rounded bg-[#084A86] text-white hover:bg-[#063a6b] transition-colors"
+                    >
+                      Auto Decide
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-zinc-700 uppercase">Session (Manual or Auto)</Label>
+                    <Input
+                      type="text"
+                      value={formData.sessionName || ''}
+                      onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionName', e.target.value))}
+                      placeholder="e.g. 2025 - 2026"
+                      className="bg-white border-zinc-300 text-xs font-mono font-bold text-[#084A86]"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-zinc-700 uppercase">Program Duration</Label>
+                    <select
+                      value={formData.programDuration || ''}
+                      onChange={e => setFormData(prev => syncStudentSessionState(prev, 'programDuration', e.target.value))}
+                      className="w-full h-9 rounded-md border border-zinc-300 bg-white px-3 text-xs text-zinc-900 focus:outline-hidden focus:ring-2 focus:ring-[#009966]"
+                    >
+                      <option value="">-- Select Duration --</option>
+                      {PROGRAM_DURATION_OPTIONS.map(opt => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-zinc-700 uppercase">Session Start</Label>
+                    <Input
+                      type="date"
+                      value={formData.sessionStartDate || ''}
+                      onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value))}
+                      className="bg-white border-zinc-300 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-zinc-700 uppercase">Session End</Label>
+                    <Input
+                      type="date"
+                      value={formData.sessionEndDate || ''}
+                      min={formData.sessionStartDate || undefined}
+                      onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value))}
+                      className="bg-white border-zinc-300 text-xs"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1579,7 +1698,7 @@ function EditStudentPageInner() {
                   className="h-9 text-xs bg-white border-zinc-300"
                 />
                 <p className="text-[11px] text-zinc-500">
-                  Saving this fee structure automatically updates the student profile and synchronizes the student's official Fee Invoices in the Finance system.
+                  Saving this fee structure automatically updates the student profile and synchronizes the student&apos;s official Fee Invoices in the Finance system.
                 </p>
               </div>
             </div>

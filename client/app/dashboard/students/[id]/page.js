@@ -8,13 +8,19 @@ import {
   GraduationCap, Users, FileText, Download, Printer, ArrowLeft,
   BadgeCheck, Home, Heart, Briefcase, Hash, Clock, Shield,
   Activity, AlertCircle, Edit, Plus, CheckCircle, Layers, School,
-  CreditCard
+  CreditCard, Save, X, Sparkles
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import api from '@/services/api';
 import { exportToExcel } from '@/lib/exportUtils';
 import { getPhotoUrl, formatDateDMY } from '@/lib/utils';
-import { getSessionRangeInfo } from '@/lib/academicUtils';
+import {
+  getSessionRangeInfo,
+  deriveSessionRangeLabel,
+  syncStudentSessionState,
+  extractYearNumber,
+  PROGRAM_DURATION_OPTIONS
+} from '@/lib/academicUtils';
 import StudentAvatar from '@/components/student/StudentAvatar';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -53,12 +59,15 @@ function InfoRow({ icon: Icon, label, value, highlight }) {
 }
 
 // ─── Section Card ────────────────────────────────────────────────────────────
-function SectionCard({ title, icon: Icon, children }) {
+function SectionCard({ title, icon: Icon, action, children }) {
   return (
     <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-sm">
-      <div className="flex items-center gap-2 px-5 py-3.5 border-b border-zinc-100 bg-zinc-50">
-        <Icon className="h-4 w-4 text-zinc-500" />
-        <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700">{title}</h3>
+      <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-zinc-100 bg-zinc-50">
+        <div className="flex items-center gap-2">
+          <Icon className="h-4 w-4 text-zinc-500" />
+          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700">{title}</h3>
+        </div>
+        {action}
       </div>
       <div className="px-5 pb-2">{children}</div>
     </div>
@@ -72,6 +81,88 @@ function StudentProfileContent() {
   const [student, setStudent] = useState(null);
   const [enrollments, setEnrollments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [editingSession, setEditingSession] = useState(false);
+  const [savingSession, setSavingSession] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState(null);
+  const [sessionDraft, setSessionDraft] = useState({
+    academicYear: '',
+    sessionName: '',
+    programDuration: '',
+    sessionStartDate: '',
+    sessionEndDate: ''
+  });
+
+  const openSessionEditor = () => {
+    if (!student) return;
+    const info = getSessionRangeInfo(student);
+    const yr =
+      extractYearNumber(student.academicYear) ||
+      extractYearNumber(student.admissionNo, { allowAdmPrefix: true }) ||
+      new Date().getFullYear();
+    setSessionNotice(null);
+    setSessionDraft({
+      academicYear: String(yr),
+      sessionName: info.yearsText,
+      programDuration: info.duration || student.programDuration || '',
+      sessionStartDate: info.startRaw ? String(info.startRaw).slice(0, 10) : '',
+      sessionEndDate: info.endRaw ? String(info.endRaw).slice(0, 10) : ''
+    });
+    setEditingSession(true);
+  };
+
+  const handleSaveSession = async (e) => {
+    e.preventDefault();
+    if (!student?._id) return;
+    if (
+      sessionDraft.sessionStartDate &&
+      sessionDraft.sessionEndDate &&
+      sessionDraft.sessionStartDate > sessionDraft.sessionEndDate
+    ) {
+      setSessionNotice({ isError: true, text: 'Session End date cannot be earlier than Session Start date.' });
+      return;
+    }
+
+    const finalSessionName =
+      String(sessionDraft.sessionName || '').trim() ||
+      deriveSessionRangeLabel({
+        ...sessionDraft,
+        admissionNo: student.admissionNo
+      });
+
+    try {
+      setSavingSession(true);
+      setSessionNotice(null);
+      const payload = {
+        academicYear: String(sessionDraft.academicYear || '').trim(),
+        sessionName: finalSessionName,
+        programDuration: sessionDraft.programDuration || '',
+        sessionStartDate: sessionDraft.sessionStartDate || '',
+        sessionEndDate: sessionDraft.sessionEndDate || ''
+      };
+      const res = await api.put(`/student/${student._id}`, payload);
+      if (res?.success) {
+        const updated = res.data || { ...student, ...payload };
+        setStudent(updated);
+        setEnrollments((prev) =>
+          prev.map((enr) => ({
+            ...enr,
+            sessionName: updated.sessionName || finalSessionName,
+            sessionStartDate: updated.sessionStartDate ?? payload.sessionStartDate,
+            sessionEndDate: updated.sessionEndDate ?? payload.sessionEndDate,
+            duration: updated.programDuration ?? payload.programDuration
+          }))
+        );
+        setEditingSession(false);
+        setSessionNotice({ isError: false, text: `Session updated to ${getSessionRangeInfo(updated).yearsText}` });
+      } else {
+        setSessionNotice({ isError: true, text: res?.message || 'Failed to update session.' });
+      }
+    } catch (err) {
+      setSessionNotice({ isError: true, text: err?.response?.data?.message || err?.message || 'Error updating session.' });
+    } finally {
+      setSavingSession(false);
+    }
+  };
 
   useEffect(() => {
     const load = async () => {
@@ -120,7 +211,9 @@ function StudentProfileContent() {
       'Nationality':        student.nationality || 'Pakistani',
       'Class':              student.className || '—',
       'Section':            student.section || '—',
-      'Academic Year':      student.academicYear || '2026',
+      'Academic Year':      student.academicYear || '—',
+      'Session':            getSessionRangeInfo(student).yearsText,
+      'Program Duration':   getSessionRangeInfo(student).duration || '—',
       'Type':               student.type || 'Regular',
       'Phone':              student.phone || '—',
       'Email':              student.email || '—',
@@ -214,7 +307,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
   <div class="row"><span class="lbl">Section</span><span class="val">${student.section||'—'}</span></div>
   <div class="row"><span class="lbl">Roll No</span><span class="val">${student.rollNo||'—'}</span></div>
   <div class="row"><span class="lbl">Admission No</span><span class="val">${student.admissionNo||'—'}</span></div>
-  <div class="row"><span class="lbl">Academic Year</span><span class="val">${student.academicYear||'2026'}</span></div>
+  <div class="row"><span class="lbl">Academic Year</span><span class="val">${student.academicYear||'—'}</span></div>
+  <div class="row"><span class="lbl">Session</span><span class="val">${getSessionRangeInfo(student).yearsText}</span></div>
   <div class="row"><span class="lbl">Student Type</span><span class="val">${student.type||'Regular'}</span></div>
   <div class="row"><span class="lbl">Joining Date</span><span class="val">${fmtDate(joining)}</span></div>
   <div class="row"><span class="lbl">Previous School</span><span class="val">${prevSchool}</span></div>
@@ -423,12 +517,158 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
 
         {/* Column 2: Academic & Fees */}
         <div className="space-y-6">
-          <SectionCard title="Academic Information" icon={GraduationCap}>
+          <SectionCard
+            title="Academic Information"
+            icon={GraduationCap}
+            action={
+              !editingSession ? (
+                <button
+                  type="button"
+                  onClick={openSessionEditor}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#084A86] text-white hover:bg-[#063a6b] transition-colors"
+                >
+                  <Edit className="h-3 w-3" /> Edit Session
+                </button>
+              ) : null
+            }
+          >
+            {sessionNotice && (
+              <div
+                className={`mt-3 rounded-xl border px-3 py-2 text-xs font-medium flex items-center justify-between ${
+                  sessionNotice.isError
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                <span>{sessionNotice.text}</span>
+                <button type="button" onClick={() => setSessionNotice(null)} className="ml-2 opacity-70 hover:opacity-100">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {editingSession && (
+              <form onSubmit={handleSaveSession} className="mt-3 mb-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#084A86] flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5" /> Manage Session & Duration
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-white border border-blue-200 text-[#084A86]">
+                      ID Card: {deriveSessionRangeLabel({ ...sessionDraft, admissionNo: student.admissionNo })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSessionDraft(prev => ({
+                          ...prev,
+                          sessionName: deriveSessionRangeLabel({ ...prev, sessionName: '', admissionNo: student.admissionNo })
+                        }))
+                      }
+                      className="text-[10px] font-bold px-2 py-0.5 rounded bg-zinc-900 text-white hover:bg-zinc-700"
+                    >
+                      Auto
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">Academic Year</label>
+                    <input
+                      type="text"
+                      value={sessionDraft.academicYear}
+                      onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'academicYear', e.target.value))}
+                      placeholder="e.g. 2025"
+                      className="w-full h-8 px-2.5 rounded-md border border-zinc-300 bg-white text-xs font-mono text-zinc-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">Session (Manual or Auto)</label>
+                    <input
+                      type="text"
+                      value={sessionDraft.sessionName}
+                      onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'sessionName', e.target.value))}
+                      placeholder="e.g. 2025 - 2026"
+                      className="w-full h-8 px-2.5 rounded-md border border-zinc-300 bg-white text-xs font-mono font-bold text-[#084A86]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">Program Duration</label>
+                    <select
+                      value={sessionDraft.programDuration}
+                      onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'programDuration', e.target.value))}
+                      className="w-full h-8 px-2 rounded-md border border-zinc-300 bg-white text-xs text-zinc-900"
+                    >
+                      <option value="">-- Select Duration --</option>
+                      {PROGRAM_DURATION_OPTIONS.map(opt => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">Start</label>
+                      <input
+                        type="date"
+                        value={sessionDraft.sessionStartDate}
+                        onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value))}
+                        className="w-full h-8 px-2 rounded-md border border-zinc-300 bg-white text-[11px] text-zinc-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">End</label>
+                      <input
+                        type="date"
+                        value={sessionDraft.sessionEndDate}
+                        min={sessionDraft.sessionStartDate || undefined}
+                        onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value))}
+                        className="w-full h-8 px-2 rounded-md border border-zinc-300 bg-white text-[11px] text-zinc-900"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditingSession(false)}
+                    className="px-3 py-1 rounded-md border border-zinc-300 bg-white text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingSession}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    <Save className="h-3 w-3" /> {savingSession ? 'Saving...' : 'Save & Sync ID Card'}
+                  </button>
+                </div>
+              </form>
+            )}
+
             <InfoRow icon={BookOpen}  label="Class"         value={student.className} highlight />
             <InfoRow icon={Users}     label="Section"       value={student.section} />
             <InfoRow icon={Hash}      label="Roll No"       value={student.rollNo} />
             <InfoRow icon={Hash}      label="Admission No"  value={student.admissionNo} />
-            <InfoRow icon={Calendar}  label="Academic Year" value={student.academicYear || '2026'} />
+            <InfoRow
+              icon={Calendar}
+              label="Academic Year"
+              value={String(extractYearNumber(student.academicYear) || extractYearNumber(student.admissionNo, { allowAdmPrefix: true }) || student.academicYear || '—')}
+            />
+            <InfoRow
+              icon={Calendar}
+              label="Session (ID Card)"
+              value={(() => {
+                const sInfo = getSessionRangeInfo(student);
+                return sInfo.hasDates ? `${sInfo.yearsText} (${sInfo.rangeText})` : sInfo.yearsText;
+              })()}
+              highlight
+            />
+            {getSessionRangeInfo(student).duration && (
+              <InfoRow icon={Layers} label="Program Duration" value={getSessionRangeInfo(student).duration} />
+            )}
             <InfoRow icon={Shield}    label="Student Type"  value={student.type || 'Regular'} />
             <InfoRow icon={Clock}     label="Joining Date"  value={fmtDate(joining)} />
             <InfoRow icon={BookOpen}  label="Prev. School"  value={prevSchool} />
@@ -540,13 +780,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
                       <span className="text-[10px] uppercase font-bold text-zinc-400 block">Duration & Session</span>
                       <span className="font-medium text-zinc-800">{(() => {
                         const info = getSessionRangeInfo({
-                          sessionName: enr.sessionName || student.sessionName,
-                          academicYear: enr.academicYear || student.academicYear,
-                          sessionStartDate: enr.sessionStartDate || student.sessionStartDate,
-                          sessionEndDate: enr.sessionEndDate || student.sessionEndDate,
-                          programDuration: enr.duration || student.programDuration || ''
+                          sessionName: student.sessionName || enr.sessionName,
+                          academicYear: student.academicYear || enr.admissionYear,
+                          sessionStartDate: student.sessionStartDate || enr.sessionStartDate,
+                          sessionEndDate: student.sessionEndDate || enr.sessionEndDate,
+                          programDuration: student.programDuration || enr.duration || '',
+                          admissionNo: student.admissionNo
                         });
-                        return info.duration ? `${info.duration} · ${info.rangeText}` : info.rangeText;
+                        const sessLabel = info.hasDates ? `${info.yearsText} (${info.rangeText})` : info.yearsText;
+                        return info.duration ? `${info.duration} · ${sessLabel}` : sessLabel;
                       })()}</span>
                     </div>
                     <div>
