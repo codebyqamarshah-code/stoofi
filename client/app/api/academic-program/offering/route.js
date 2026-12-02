@@ -116,10 +116,16 @@ export async function POST(req) {
     }
 
     const finalDuration = normalizedDuration || normalizeProgramDuration(prog.defaultDuration) || '2 Year';
-    const parsedStartYear = resolvedStartDate.match(/^(\d{4})/)?.[1];
-    const parsedEndYear = resolvedEndDate.match(/^(\d{4})/)?.[1];
+    const parsedStartYear = resolvedStartDate.match(/(?:19|20)\d{2}/)?.[0];
+    const parsedEndYear = resolvedEndDate.match(/(?:19|20)\d{2}/)?.[0];
     const sessionYear = sess?.year || (parsedStartYear ? parseInt(parsedStartYear, 10) : new Date().getFullYear());
-    const sessionName = sess?.name || (parsedStartYear && parsedEndYear ? `${parsedStartYear}-${parsedEndYear}` : `${finalDuration} (${sessionYear})`);
+    const sessionName =
+      sess?.name ||
+      (parsedStartYear && parsedEndYear
+        ? parsedStartYear === parsedEndYear
+          ? parsedStartYear
+          : `${parsedStartYear} - ${parsedEndYear}`
+        : `${sessionYear} - ${sessionYear + 1}`);
     const title = `${prog.name} — ${finalDuration} (${aff.name})`;
 
     const offering = await ProgramOffering.create({

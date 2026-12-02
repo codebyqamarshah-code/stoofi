@@ -17,6 +17,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { DobInput } from '@/components/ui/DobInput';
 import academicApi from '@/lib/academicApi';
 import api from '@/services/api';
+import { compressPortraitPhoto } from '@/lib/utils';
 import {
   splitStudentName,
   getSessionRangeInfo,
@@ -24,6 +25,7 @@ import {
   deriveSessionRangeLabel,
   syncStudentSessionState,
   extractYearNumber,
+  getSessionYearSpan,
   PROGRAM_DURATION_OPTIONS
 } from '@/lib/academicUtils';
 
@@ -374,12 +376,10 @@ function StudentAdmissionWizardInner() {
         const admYearNum = extractYearNumber(p.admissionYear) || new Date().getFullYear();
         const yearsMatch = !offYear || offYear === admYearNum;
         const nextDur = offeringDur || p.programDuration || '';
-        const nextStart = yearsMatch
-          ? (selectedOffering.sessionStartDate || selectedOffering.sessionId?.startDate || '')
-          : '';
-        const nextEnd = yearsMatch
-          ? (selectedOffering.sessionEndDate || selectedOffering.sessionId?.endDate || '')
-          : '';
+        const offStartYr = extractYearNumber(selectedOffering.sessionStartDate || selectedOffering.sessionId?.startDate);
+        const offEndYr = extractYearNumber(selectedOffering.sessionEndDate || selectedOffering.sessionId?.endDate);
+        const nextStart = String(yearsMatch ? (offStartYr || admYearNum) : admYearNum);
+        const nextEnd = String(yearsMatch && offEndYr ? offEndYr : admYearNum + getSessionYearSpan(nextDur));
 
         return {
           ...p,
@@ -411,31 +411,33 @@ function StudentAdmissionWizardInner() {
   // Student Profile Picture Upload Handlers
   const photoInputRef = useRef(null);
 
-  const handlePhotoChange = (e) => {
+  const handlePhotoChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setErrorMsg('Please select a valid image file (JPG, PNG, WebP).');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMsg('Profile picture must be under 5MB.');
+    if (file.size > 15 * 1024 * 1024) {
+      setErrorMsg('Profile picture must be under 15MB.');
       return;
     }
     setErrorMsg('');
-    const reader = new FileReader();
-    reader.onload = (uploadEvent) => {
-      const base64Data = uploadEvent.target?.result;
-      if (base64Data) {
-        setFormData(prev => ({
-          ...prev,
-          photo: base64Data,
-          studentPhoto: base64Data,
-          photoUrl: base64Data
-        }));
-      }
-    };
-    reader.readAsDataURL(file);
+    const compressedDataUrl = await compressPortraitPhoto(file, {
+      maxWidth: 320,
+      maxHeight: 400,
+      maxChars: 240000
+    });
+    if (compressedDataUrl) {
+      setFormData(prev => ({
+        ...prev,
+        photo: compressedDataUrl,
+        studentPhoto: compressedDataUrl,
+        photoUrl: compressedDataUrl
+      }));
+    } else {
+      setErrorMsg('Unable to process selected photo. Please choose a valid JPG or PNG image.');
+    }
   };
 
   const handleRemovePhoto = () => {
@@ -471,8 +473,8 @@ function StudentAdmissionWizardInner() {
       admissionYear: admYear,
       sessionName: found.sessionName || deriveSessionRangeLabel(found),
       programDuration: normalizeProgramDuration(found.programDuration || found.duration || '') || '',
-      sessionStartDate: found.sessionStartDate ? String(found.sessionStartDate).slice(0, 10) : '',
-      sessionEndDate: found.sessionEndDate ? String(found.sessionEndDate).slice(0, 10) : '',
+      sessionStartDate: found.sessionStartDate ? String(extractYearNumber(found.sessionStartDate) || admYear) : admYear,
+      sessionEndDate: found.sessionEndDate ? String(extractYearNumber(found.sessionEndDate) || '') : (deriveSessionRangeLabel(found).match(/(\d{4})\s*$/)?.[1] || ''),
       admissionDate: found.admissionDate || found.joiningDate || prev.admissionDate,
       studentName: [found.firstName, found.lastName].filter(Boolean).join(' ').trim() || found.fullName || found.studentName || found.name || '',
       firstName: found.firstName || found.studentName || found.name || '',
@@ -730,18 +732,22 @@ function StudentAdmissionWizardInner() {
       const parsedName = splitStudentName(formData.studentName);
       const sFullName = parsedName.fullName;
 
+      // Ensure uploaded or legacy photo is compressed below ~240KB to prevent HTTP 413 payload errors
+      const rawPhoto = formData.photo || formData.studentPhoto || '';
+      const compactPhoto = rawPhoto
+        ? (rawPhoto.startsWith('data:image/') && rawPhoto.length > 240000
+            ? await compressPortraitPhoto(rawPhoto, { maxWidth: 320, maxHeight: 400, maxChars: 240000 })
+            : rawPhoto)
+        : '';
+
       if (isEditMode && editingStudentId) {
         const updatePayload = {
-          studentName: parsedName.fullName,
-          name: parsedName.fullName,
-          fullName: parsedName.fullName,
-          firstName: parsedName.firstName,
-          lastName: parsedName.lastName,
+          studentName: sFullName,
           name: sFullName,
           fullName: sFullName,
-          studentName: sFullName,
-          studentPhoto: formData.studentPhoto || formData.photo || undefined,
-          photo: formData.studentPhoto || formData.photo || undefined,
+          firstName: parsedName.firstName,
+          lastName: parsedName.lastName,
+          photo: compactPhoto || undefined,
           admissionNo: formData.admissionNo.trim(),
           rollNo: formData.rollNo.trim(),
           academicYear: String(formData.admissionYear || '').trim(),
@@ -821,8 +827,7 @@ function StudentAdmissionWizardInner() {
         fullName: sFullName,
         firstName: parsedName.firstName,
         lastName: parsedName.lastName,
-        studentPhoto: formData.studentPhoto || formData.photo || '',
-        photo: formData.studentPhoto || formData.photo || '',
+        photo: compactPhoto || '',
         gender: formData.gender,
         dob: formData.dob || undefined,
         cnic: formData.cnic ? formData.cnic.trim() : undefined,
@@ -907,13 +912,16 @@ function StudentAdmissionWizardInner() {
           exemptedCredits: formData.exemptedCredits
         },
 
-        // Step 6: Documents
-        documents: (Array.isArray(formData.documents) ? formData.documents : []).map(d => ({
-          docType: d?.docType || '',
-          status: d?.status || '',
-          verified: d?.verified || false,
-          documentUrl: d?.preview || ''
-        })),
+        // Step 6: Documents (cap oversized inline data URLs to prevent HTTP 413 payload limits)
+        documents: (Array.isArray(formData.documents) ? formData.documents : []).map(d => {
+          const urlVal = typeof d?.preview === 'string' && d.preview.length <= 250000 ? d.preview : '';
+          return {
+            docType: d?.docType || '',
+            status: d?.status || '',
+            verified: d?.verified || false,
+            documentUrl: urlVal
+          };
+        }),
 
         // Step 7: Fee & Concessions
         feeCriteria: formData.feeCriteria || 'Monthly',
@@ -970,7 +978,11 @@ function StudentAdmissionWizardInner() {
       }
     } catch (err) {
       console.error(err);
-      setErrorMsg(err.response?.data?.message || err.message || 'Error occurred while saving admission.');
+      if (err?.response?.status === 413) {
+        setErrorMsg('Request payload too large (413). Please re-upload a smaller student photo and try confirming again.');
+      } else {
+        setErrorMsg(err.response?.data?.message || err.message || 'Error occurred while saving admission.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1910,22 +1922,25 @@ function StudentAdmissionWizardInner() {
                   </select>
                 </div>
                 <div>
-                  <Label className="text-xs font-semibold">Session Start (Optional)</Label>
+                  <Label className="text-xs font-semibold">Session Start Year</Label>
                   <Input
-                    type="date"
+                    type="text"
+                    maxLength={4}
+                    placeholder="e.g. 2025"
                     value={formData.sessionStartDate || ''}
-                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value))}
-                    className="mt-1 text-xs h-9"
+                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value.replace(/\D/g, '').slice(0, 4)))}
+                    className="mt-1 text-xs h-9 font-mono"
                   />
                 </div>
                 <div>
-                  <Label className="text-xs font-semibold">Session End (Optional)</Label>
+                  <Label className="text-xs font-semibold">Session End Year</Label>
                   <Input
-                    type="date"
+                    type="text"
+                    maxLength={4}
+                    placeholder="e.g. 2026"
                     value={formData.sessionEndDate || ''}
-                    min={formData.sessionStartDate || undefined}
-                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value))}
-                    className="mt-1 text-xs h-9"
+                    onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value.replace(/\D/g, '').slice(0, 4)))}
+                    className="mt-1 text-xs h-9 font-mono"
                   />
                 </div>
               </div>

@@ -116,13 +116,13 @@ export async function PUT(req, { params }) {
     updates.sessionEndDate = nextEnd;
 
     const finalDuration = updates.duration || existing.duration || '';
-    const startYearMatch = nextStart.match(/^(\d{4})/)?.[1];
-    const endYearMatch = nextEnd.match(/^(\d{4})/)?.[1];
+    const startYearMatch = nextStart.match(/(?:19|20)\d{2}/)?.[0];
+    const endYearMatch = nextEnd.match(/(?:19|20)\d{2}/)?.[0];
     if (startYearMatch && !updates.sessionYear) {
       updates.sessionYear = parseInt(startYearMatch, 10);
     }
     if (!updates.sessionName && !resolvedSess && startYearMatch && endYearMatch) {
-      updates.sessionName = `${startYearMatch}-${endYearMatch}`;
+      updates.sessionName = startYearMatch === endYearMatch ? startYearMatch : `${startYearMatch} - ${endYearMatch}`;
     }
 
     const nextProgName = updates.programName || existing.programName;

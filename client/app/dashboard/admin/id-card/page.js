@@ -48,7 +48,7 @@ import { getPublicVerificationUrl, formatStudentRollNo, getPhotoUrl, formatDateD
 import StudentAvatar from '@/components/student/StudentAvatar';
 import QRCode from 'qrcode';
 import { PakRoyalCardFront, PakRoyalCardBack, PakRoyalCardBoth } from '@/components/id-card/PakRoyalSmartCard';
-import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass, getSessionRangeInfo, deriveSessionRangeLabel, syncStudentSessionState, PROGRAM_DURATION_OPTIONS, normalizeProgramDuration, calculateSessionEndFromDuration } from '@/lib/academicUtils';
+import { sortClassesAcademic, STANDARD_ACADEMIC_CLASSES, STANDARD_SECTIONS_LIST, isSchoolClass, getSessionRangeInfo, deriveSessionRangeLabel, syncStudentSessionState, extractYearNumber, PROGRAM_DURATION_OPTIONS, normalizeProgramDuration, calculateSessionEndFromDuration } from '@/lib/academicUtils';
 
 // Shared Academic Year, Manual/Auto Session, Program Duration, Session Start & Session End fields for Student Create/Edit Modals
 function StudentDurationSessionFields({ form, setForm }) {
@@ -117,23 +117,26 @@ function StudentDurationSessionFields({ form, setForm }) {
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs font-bold text-zinc-800">Session Start</Label>
+          <Label className="text-xs font-bold text-zinc-800">Session Start Year</Label>
           <Input
-            type="date"
+            type="text"
+            maxLength={4}
+            placeholder="e.g. 2025"
             value={form.sessionStartDate || ''}
-            onChange={e => setForm(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value))}
-            className="bg-white border-zinc-300 text-xs"
+            onChange={e => setForm(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value.replace(/\D/g, '').slice(0, 4)))}
+            className="bg-white border-zinc-300 text-xs font-mono"
           />
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs font-bold text-zinc-800">Session End</Label>
+          <Label className="text-xs font-bold text-zinc-800">Session End Year</Label>
           <Input
-            type="date"
+            type="text"
+            maxLength={4}
+            placeholder="e.g. 2026"
             value={form.sessionEndDate || ''}
-            min={form.sessionStartDate || undefined}
-            onChange={e => setForm(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value))}
-            className="bg-white border-zinc-300 text-xs"
+            onChange={e => setForm(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value.replace(/\D/g, '').slice(0, 4)))}
+            className="bg-white border-zinc-300 text-xs font-mono"
           />
         </div>
       </div>
@@ -661,8 +664,10 @@ export default function IdCardPage() {
     try {
       setCreatingStudentCard(true);
       const currentYear = new Date().getFullYear();
-      if (studentForm.sessionStartDate && studentForm.sessionEndDate && studentForm.sessionStartDate > studentForm.sessionEndDate) {
-        showToast('Session Start date cannot be after Session End date.', true);
+      const sY = extractYearNumber(studentForm.sessionStartDate);
+      const eY = extractYearNumber(studentForm.sessionEndDate);
+      if (sY && eY && sY > eY) {
+        showToast('Session Start Year cannot be after Session End Year.', true);
         setCreatingStudentCard(false);
         return;
       }
@@ -735,8 +740,8 @@ export default function IdCardPage() {
       academicYear: String(resolvedYear),
       sessionName: info.yearsText,
       programDuration: info.duration || normalizeProgramDuration(student.programDuration || student.duration || '') || '',
-      sessionStartDate: info.startRaw ? String(info.startRaw).slice(0, 10) : '',
-      sessionEndDate: info.endRaw ? String(info.endRaw).slice(0, 10) : '',
+      sessionStartDate: info.startRaw ? String(extractYearNumber(info.startRaw) || '') : String(resolvedYear),
+      sessionEndDate: info.endRaw ? String(extractYearNumber(info.endRaw) || '') : (info.yearsText.match(/(\d{4})\s*$/)?.[1] || ''),
       className: student.className || 'FSC OTT',
       section: student.section || 'Section A',
       rollNo: String(student.rollNo || ''),
@@ -781,8 +786,10 @@ export default function IdCardPage() {
     try {
       setUpdatingStudentCard(true);
       const currentYear = new Date().getFullYear();
-      if (editStudentForm.sessionStartDate && editStudentForm.sessionEndDate && editStudentForm.sessionStartDate > editStudentForm.sessionEndDate) {
-        showToast('Session Start date cannot be after Session End date.', true);
+      const sY = extractYearNumber(editStudentForm.sessionStartDate);
+      const eY = extractYearNumber(editStudentForm.sessionEndDate);
+      if (sY && eY && sY > eY) {
+        showToast('Session Start Year cannot be after Session End Year.', true);
         setUpdatingStudentCard(false);
         return;
       }
@@ -1148,12 +1155,6 @@ export default function IdCardPage() {
               <div className="flex justify-between items-center">
                 <span className="text-zinc-400 font-semibold">DOB:</span>
                 <span className="text-zinc-800 font-medium">{dob}</span>
-              </div>
-            )}
-            {getSessionRangeInfo(rec).duration && (
-              <div className="flex justify-between items-center">
-                <span className="text-zinc-400 font-semibold">Duration:</span>
-                <span className="text-emerald-700 font-bold truncate max-w-[140px]">{getSessionRangeInfo(rec).duration}</span>
               </div>
             )}
             <div className="flex justify-between items-center">

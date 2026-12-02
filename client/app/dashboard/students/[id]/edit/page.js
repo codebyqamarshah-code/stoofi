@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { DobInput } from '@/components/ui/DobInput';
+import { compressPortraitPhoto } from '@/lib/utils';
 import api from '@/services/api';
 import {
   PROGRAM_DURATION_OPTIONS,
@@ -168,8 +169,8 @@ function EditStudentPageInner() {
           ),
           sessionName: s.sessionName || deriveSessionRangeLabel(s),
           programDuration: s.programDuration || '',
-          sessionStartDate: s.sessionStartDate ? String(s.sessionStartDate).slice(0, 10) : '',
-          sessionEndDate: s.sessionEndDate ? String(s.sessionEndDate).slice(0, 10) : '',
+          sessionStartDate: s.sessionStartDate ? String(extractYearNumber(s.sessionStartDate) || '') : String(extractYearNumber(s.academicYear) || extractYearNumber(s.admissionNo, { allowAdmPrefix: true }) || new Date().getFullYear()),
+          sessionEndDate: s.sessionEndDate ? String(extractYearNumber(s.sessionEndDate) || '') : (deriveSessionRangeLabel(s).match(/(\d{4})\s*$/)?.[1] || ''),
           admissionDate: s.admissionDate || s.joiningDate || '',
           firstName: s.firstName || s.studentName || s.name || '',
           lastName: s.lastName || '',
@@ -397,6 +398,11 @@ function EditStudentPageInner() {
     try {
       setSaving(true);
       const fullName = `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim();
+      const rawPhoto = formData.studentPhoto || '';
+      const compactPhoto =
+        rawPhoto && rawPhoto.startsWith('data:image/') && rawPhoto.length > 240000
+          ? await compressPortraitPhoto(rawPhoto, { maxWidth: 320, maxHeight: 400, maxChars: 240000 })
+          : rawPhoto;
 
       const payload = {
         firstName: formData.firstName.trim(),
@@ -439,8 +445,7 @@ function EditStudentPageInner() {
         emergencyContactRelation: formData.emergencyRelationship,
         emergencyContact: formData.emergencyContactPhone.trim() || formData.emergencyContactName.trim() || '',
 
-        studentPhoto: formData.studentPhoto || '',
-        photo: formData.studentPhoto || '',
+        photo: compactPhoto || '',
 
         fatherName: formData.fatherName.trim(),
         fatherCnic: formData.fatherCnic.trim(),
@@ -1224,22 +1229,25 @@ function EditStudentPageInner() {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-zinc-700 uppercase">Session Start</Label>
+                    <Label className="text-xs font-semibold text-zinc-700 uppercase">Session Start Year</Label>
                     <Input
-                      type="date"
+                      type="text"
+                      maxLength={4}
+                      placeholder="e.g. 2025"
                       value={formData.sessionStartDate || ''}
-                      onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value))}
-                      className="bg-white border-zinc-300 text-xs"
+                      onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value.replace(/\D/g, '').slice(0, 4)))}
+                      className="bg-white border-zinc-300 text-xs font-mono"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-zinc-700 uppercase">Session End</Label>
+                    <Label className="text-xs font-semibold text-zinc-700 uppercase">Session End Year</Label>
                     <Input
-                      type="date"
+                      type="text"
+                      maxLength={4}
+                      placeholder="e.g. 2026"
                       value={formData.sessionEndDate || ''}
-                      min={formData.sessionStartDate || undefined}
-                      onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value))}
-                      className="bg-white border-zinc-300 text-xs"
+                      onChange={e => setFormData(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value.replace(/\D/g, '').slice(0, 4)))}
+                      className="bg-white border-zinc-300 text-xs font-mono"
                     />
                   </div>
                 </div>

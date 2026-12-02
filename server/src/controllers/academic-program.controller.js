@@ -519,10 +519,16 @@ exports.createOffering = async (req, res) => {
     }
 
     const finalDuration = normalizedDuration || normalizeDuration(prog.defaultDuration) || '2 Year';
-    const parsedStartYear = resolvedStartDate.match(/^(\d{4})/)?.[1];
-    const parsedEndYear = resolvedEndDate.match(/^(\d{4})/)?.[1];
+    const parsedStartYear = resolvedStartDate.match(/(?:19|20)\d{2}/)?.[0];
+    const parsedEndYear = resolvedEndDate.match(/(?:19|20)\d{2}/)?.[0];
     const sessionYear = sess?.year || (parsedStartYear ? parseInt(parsedStartYear, 10) : new Date().getFullYear());
-    const sessionName = sess?.name || (parsedStartYear && parsedEndYear ? `${parsedStartYear}-${parsedEndYear}` : `${finalDuration} (${sessionYear})`);
+    const sessionName =
+      sess?.name ||
+      (parsedStartYear && parsedEndYear
+        ? parsedStartYear === parsedEndYear
+          ? parsedStartYear
+          : `${parsedStartYear} - ${parsedEndYear}`
+        : `${sessionYear} - ${sessionYear + 1}`);
     const title = `${prog.name} — ${finalDuration} (${aff.name})`;
 
     const offering = await ProgramOffering.create({
@@ -667,6 +673,14 @@ exports.updateOffering = async (req, res) => {
     updates.sessionEndDate = nextEnd;
 
     const finalDuration = updates.duration || existing.duration || '';
+    const startYearMatch = nextStart.match(/(?:19|20)\d{2}/)?.[0];
+    const endYearMatch = nextEnd.match(/(?:19|20)\d{2}/)?.[0];
+    if (startYearMatch && !updates.sessionYear) {
+      updates.sessionYear = parseInt(startYearMatch, 10);
+    }
+    if (!updates.sessionName && !resolvedSess && startYearMatch && endYearMatch) {
+      updates.sessionName = startYearMatch === endYearMatch ? startYearMatch : `${startYearMatch} - ${endYearMatch}`;
+    }
     const nextProgName = updates.programName || existing.programName;
     const nextLabelPart = finalDuration || updates.sessionName || existing.sessionName;
     const nextAffName = updates.affiliationName || existing.affiliationName;
@@ -690,9 +704,8 @@ exports.updateOffering = async (req, res) => {
       }
     );
     if (studentIds.length > 0) {
-      const startYearMatch = nextStart.match(/^(\d{4})/);
-      const endYearMatch = nextEnd.match(/^(\d{4})/);
-      const academicYearUpdate = startYearMatch && endYearMatch ? `${startYearMatch[1]}-${endYearMatch[1]}` : undefined;
+      const startYearMatch = nextStart.match(/(?:19|20)\d{2}/);
+      const academicYearUpdate = startYearMatch ? startYearMatch[0] : undefined;
       await Student.updateMany(
         { _id: { $in: studentIds } },
         {
@@ -1023,6 +1036,7 @@ exports.createAdmission = async (req, res) => {
         cnic: body.cnic ? body.cnic.trim() : undefined,
         bForm: body.bForm ? body.bForm.trim() : undefined,
         studentPhoto: body.studentPhoto || body.photo || '',
+        photo: body.studentPhoto || body.photo || '',
         phone: body.phone ? body.phone.trim() : '',
         whatsapp: body.whatsapp ? body.whatsapp.trim() : (body.phone ? body.phone.trim() : ''),
         email: body.email ? body.email.trim().toLowerCase() : undefined,

@@ -230,12 +230,8 @@ export async function syncOfferingSessionToStudents(offering) {
   );
 
   if (studentIds.length > 0) {
-    const startYearMatch = sessionStartDate.match(/^(\d{4})/);
-    const endYearMatch = sessionEndDate.match(/^(\d{4})/);
-    const academicYearUpdate =
-      startYearMatch && endYearMatch
-        ? `${startYearMatch[1]}-${endYearMatch[1]}`
-        : undefined;
+    const startYearMatch = sessionStartDate.match(/(?:19|20)\d{2}/);
+    const academicYearUpdate = startYearMatch ? startYearMatch[0] : undefined;
 
     await Student.updateMany(
       { _id: { $in: studentIds } },

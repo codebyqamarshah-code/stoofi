@@ -33,9 +33,11 @@ import {
   ACTIVE_AFFILIATION_STATUSES,
   PROGRAM_DURATION_OPTIONS,
   normalizeProgramDuration,
-  calculateSessionEndFromDuration,
   buildAffiliationPayload,
-  getSessionRangeInfo
+  getSessionRangeInfo,
+  extractYearNumber,
+  parseSessionYearPair,
+  getSessionYearSpan
 } from '@/lib/academicUtils';
 
 function ModalErrorAlert({ message }) {
@@ -113,8 +115,8 @@ function AcademicProgramsPage() {
     campusId: '',
     affiliationId: '',
     duration: '2 Year',
-    sessionStartDate: '',
-    sessionEndDate: '',
+    sessionStartYear: String(new Date().getFullYear()),
+    sessionEndYear: String(new Date().getFullYear() + 2),
     curriculumVersion: 'Standard 2026 v1.0',
     seatCapacity: 60,
     admissionStartDate: '',
@@ -237,14 +239,25 @@ function AcademicProgramsPage() {
         const sessId = item.sessionId?._id ? String(item.sessionId._id) : (typeof item.sessionId === 'string' ? item.sessionId : '');
         const matchedSess = Array.isArray(sessions) ? sessions.find(s => String(s?._id) === sessId) : null;
         const resolvedDuration = normalizeProgramDuration(item.duration || item.programId?.defaultDuration || '') || '2 Year';
+        const finalDur = PROGRAM_DURATION_OPTIONS.includes(resolvedDuration) ? resolvedDuration : '2 Year';
+        const pair = parseSessionYearPair(item.sessionName);
+        const startYr =
+          extractYearNumber(item.sessionStartDate || item.sessionId?.startDate || matchedSess?.startDate) ||
+          pair?.startYear ||
+          extractYearNumber(item.sessionYear || item.sessionName) ||
+          new Date().getFullYear();
+        const endYr =
+          extractYearNumber(item.sessionEndDate || item.sessionId?.endDate || matchedSess?.endDate) ||
+          pair?.endYear ||
+          (startYr + getSessionYearSpan(finalDur));
 
         setOfferingForm({
           programId: progId,
           campusId: campId,
           affiliationId: affId,
-          duration: PROGRAM_DURATION_OPTIONS.includes(resolvedDuration) ? resolvedDuration : '2 Year',
-          sessionStartDate: item.sessionStartDate || item.sessionId?.startDate || matchedSess?.startDate || '',
-          sessionEndDate: item.sessionEndDate || item.sessionId?.endDate || matchedSess?.endDate || '',
+          duration: finalDur,
+          sessionStartYear: String(startYr),
+          sessionEndYear: String(endYr),
           curriculumVersion: item.curriculumVersion || 'Standard 2026 v1.0',
           seatCapacity: item.seatCapacity || 60,
           admissionStartDate: item.admissionStartDate || '',
@@ -271,13 +284,14 @@ function AcademicProgramsPage() {
         const defaultAff = Array.isArray(affiliations)
           ? (affiliations.find(a => ACTIVE_AFFILIATION_STATUSES.includes(a?.authorizationStatus)) || affiliations[0])
           : null;
+        const defaultYear = new Date().getFullYear();
         setOfferingForm({
           programId: firstProg?._id ? String(firstProg._id) : '',
           campusId: Array.isArray(campuses) && campuses[0]?._id ? String(campuses[0]._id) : '',
           affiliationId: defaultAff?._id ? String(defaultAff._id) : '',
           duration: defaultDuration,
-          sessionStartDate: '',
-          sessionEndDate: '',
+          sessionStartYear: String(defaultYear),
+          sessionEndYear: String(defaultYear + getSessionYearSpan(defaultDuration)),
           curriculumVersion: 'Standard 2026 v1.0',
           seatCapacity: 60,
           admissionStartDate: '',
@@ -429,8 +443,16 @@ function AcademicProgramsPage() {
   const handleSaveOffering = async (e) => {
     e.preventDefault();
     setModalError('');
-    if (offeringForm.sessionStartDate && offeringForm.sessionEndDate && offeringForm.sessionStartDate > offeringForm.sessionEndDate) {
-      const msg = 'Session Start date must be before Session End date.';
+    const sYrNum = extractYearNumber(offeringForm.sessionStartYear);
+    const eYrNum = extractYearNumber(offeringForm.sessionEndYear);
+    if (!sYrNum || !eYrNum) {
+      const msg = 'Please enter valid 4-digit Session Start Year and Session End Year (e.g. 2025 and 2026).';
+      setModalError(msg);
+      showMsg('error', msg);
+      return;
+    }
+    if (sYrNum > eYrNum) {
+      const msg = 'Session Start Year must be before or equal to Session End Year.';
       setModalError(msg);
       showMsg('error', msg);
       return;
@@ -449,6 +471,10 @@ function AcademicProgramsPage() {
 
       const payload = {
         ...offeringForm,
+        sessionYear: sYrNum,
+        sessionStartDate: String(sYrNum),
+        sessionEndDate: String(eYrNum),
+        sessionName: eYrNum > sYrNum ? `${sYrNum} - ${eYrNum}` : String(sYrNum),
         feePlan: {
           ...offeringForm.feePlan,
           totalEstimate: total
@@ -932,10 +958,10 @@ function AcademicProgramsPage() {
                           <span className="text-zinc-500">Duration & Campus:</span>
                           <span className="font-bold text-zinc-950">{normalizeProgramDuration(off.duration) || off.duration || '2 Year'} · {off.campusName || 'Main Campus'}</span>
                         </div>
-                        {(off.sessionStartDate || off.sessionEndDate || off.sessionId?.startDate || off.sessionId?.endDate) && (
+                        {(off.sessionStartDate || off.sessionEndDate || off.sessionName || off.sessionYear) && (
                           <div className="flex items-center justify-between text-zinc-700 font-medium">
-                            <span className="text-zinc-500">Session Dates:</span>
-                            <span className="font-mono font-bold text-[#084A86]">{getSessionRangeInfo(off).rangeText}</span>
+                            <span className="text-zinc-500">Session:</span>
+                            <span className="font-mono font-bold text-[#084A86]">{getSessionRangeInfo(off).yearsText}</span>
                           </div>
                         )}
                         <div className="flex items-center justify-between text-zinc-700 font-medium">
@@ -1270,12 +1296,13 @@ function AcademicProgramsPage() {
                     const normDur = normalizeProgramDuration(matchedProg?.defaultDuration || '');
                     setOfferingForm(prev => {
                       const nextDuration = (!editingItem && PROGRAM_DURATION_OPTIONS.includes(normDur)) ? normDur : prev.duration;
-                      const autoEnd = prev.sessionStartDate ? calculateSessionEndFromDuration(prev.sessionStartDate, nextDuration) : '';
+                      const startYrNum = extractYearNumber(prev.sessionStartYear);
+                      const autoEndYr = (!editingItem && startYrNum) ? String(startYrNum + getSessionYearSpan(nextDuration)) : prev.sessionEndYear;
                       return {
                         ...prev,
                         programId: nextProgId,
                         duration: nextDuration,
-                        sessionEndDate: (!editingItem && autoEnd) ? autoEnd : prev.sessionEndDate
+                        sessionEndYear: autoEndYr
                       };
                     });
                   }}
@@ -1314,11 +1341,12 @@ function AcademicProgramsPage() {
                     onChange={e => {
                       const nextDuration = e.target.value;
                       setOfferingForm(prev => {
-                        const autoEnd = prev.sessionStartDate ? calculateSessionEndFromDuration(prev.sessionStartDate, nextDuration) : '';
+                        const startYrNum = extractYearNumber(prev.sessionStartYear);
+                        const autoEndYr = startYrNum ? String(startYrNum + getSessionYearSpan(nextDuration)) : prev.sessionEndYear;
                         return {
                           ...prev,
                           duration: nextDuration,
-                          sessionEndDate: autoEnd || prev.sessionEndDate
+                          sessionEndYear: autoEndYr
                         };
                       });
                     }}
@@ -1334,34 +1362,47 @@ function AcademicProgramsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-900 mb-1">Session Start *</label>
+                  <label className="block text-xs font-bold text-zinc-900 mb-1">Session Start Year *</label>
                   <input
-                    type="date"
-                    value={offeringForm.sessionStartDate}
+                    type="number"
+                    min="2000"
+                    max="2099"
+                    placeholder="e.g. 2025"
+                    value={offeringForm.sessionStartYear}
                     onChange={e => {
                       const nextStart = e.target.value;
                       setOfferingForm(prev => {
-                        const autoEnd = nextStart ? calculateSessionEndFromDuration(nextStart, prev.duration) : '';
+                        const sYr = extractYearNumber(nextStart);
+                        const autoEndYr = sYr ? String(sYr + getSessionYearSpan(prev.duration)) : prev.sessionEndYear;
                         return {
                           ...prev,
-                          sessionStartDate: nextStart,
-                          sessionEndDate: autoEnd || prev.sessionEndDate
+                          sessionStartYear: nextStart,
+                          sessionEndYear: autoEndYr
                         };
                       });
                     }}
                     required
-                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
+                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold font-mono focus:ring-2 focus:ring-[#084A86]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-zinc-900 mb-1">Session End *</label>
+                  <label className="block text-xs font-bold text-zinc-900 mb-1">
+                    Session End Year *
+                    {offeringForm.sessionStartYear && offeringForm.sessionEndYear && (
+                      <span className="ml-2 text-[10px] font-mono text-[#084A86]">
+                        ({offeringForm.sessionStartYear} - {offeringForm.sessionEndYear})
+                      </span>
+                    )}
+                  </label>
                   <input
-                    type="date"
-                    value={offeringForm.sessionEndDate}
-                    min={offeringForm.sessionStartDate || undefined}
-                    onChange={e => setOfferingForm(prev => ({ ...prev, sessionEndDate: e.target.value }))}
+                    type="number"
+                    min="2000"
+                    max="2099"
+                    placeholder="e.g. 2026"
+                    value={offeringForm.sessionEndYear}
+                    onChange={e => setOfferingForm(prev => ({ ...prev, sessionEndYear: e.target.value }))}
                     required
-                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
+                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold font-mono focus:ring-2 focus:ring-[#084A86]"
                   />
                 </div>
               </div>

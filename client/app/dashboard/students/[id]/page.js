@@ -104,8 +104,8 @@ function StudentProfileContent() {
       academicYear: String(yr),
       sessionName: info.yearsText,
       programDuration: info.duration || student.programDuration || '',
-      sessionStartDate: info.startRaw ? String(info.startRaw).slice(0, 10) : '',
-      sessionEndDate: info.endRaw ? String(info.endRaw).slice(0, 10) : ''
+      sessionStartDate: info.startRaw ? String(extractYearNumber(info.startRaw) || yr) : String(yr),
+      sessionEndDate: info.endRaw ? String(extractYearNumber(info.endRaw) || '') : (info.yearsText.match(/(\d{4})\s*$/)?.[1] || '')
     });
     setEditingSession(true);
   };
@@ -113,12 +113,10 @@ function StudentProfileContent() {
   const handleSaveSession = async (e) => {
     e.preventDefault();
     if (!student?._id) return;
-    if (
-      sessionDraft.sessionStartDate &&
-      sessionDraft.sessionEndDate &&
-      sessionDraft.sessionStartDate > sessionDraft.sessionEndDate
-    ) {
-      setSessionNotice({ isError: true, text: 'Session End date cannot be earlier than Session Start date.' });
+    const sYr = extractYearNumber(sessionDraft.sessionStartDate);
+    const eYr = extractYearNumber(sessionDraft.sessionEndDate);
+    if (sYr && eYr && sYr > eYr) {
+      setSessionNotice({ isError: true, text: 'Session End Year cannot be earlier than Session Start Year.' });
       return;
     }
 
@@ -608,22 +606,25 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">Start</label>
+                      <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">Start Year</label>
                       <input
-                        type="date"
+                        type="text"
+                        maxLength={4}
+                        placeholder="2025"
                         value={sessionDraft.sessionStartDate}
-                        onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value))}
-                        className="w-full h-8 px-2 rounded-md border border-zinc-300 bg-white text-[11px] text-zinc-900"
+                        onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'sessionStartDate', e.target.value.replace(/\D/g, '').slice(0, 4)))}
+                        className="w-full h-8 px-2 rounded-md border border-zinc-300 bg-white text-[11px] font-mono text-zinc-900"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">End</label>
+                      <label className="text-[10px] font-bold uppercase text-zinc-600 block mb-1">End Year</label>
                       <input
-                        type="date"
+                        type="text"
+                        maxLength={4}
+                        placeholder="2026"
                         value={sessionDraft.sessionEndDate}
-                        min={sessionDraft.sessionStartDate || undefined}
-                        onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value))}
-                        className="w-full h-8 px-2 rounded-md border border-zinc-300 bg-white text-[11px] text-zinc-900"
+                        onChange={e => setSessionDraft(prev => syncStudentSessionState(prev, 'sessionEndDate', e.target.value.replace(/\D/g, '').slice(0, 4)))}
+                        className="w-full h-8 px-2 rounded-md border border-zinc-300 bg-white text-[11px] font-mono text-zinc-900"
                       />
                     </div>
                   </div>

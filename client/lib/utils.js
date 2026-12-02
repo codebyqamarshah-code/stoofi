@@ -233,3 +233,87 @@ export function formatStudentRollNo(rollNo, fallbackIndex = 1) {
   }
   return `PRC${String(fallbackIndex || 1).padStart(4, '0')}`;
 }
+
+/**
+ * Compresses an image File/Blob or existing base64 image data URL into a lightweight
+ * 4:5 portrait JPEG data URL (< ~80KB) so submissions never trigger HTTP 413 payload limits.
+ */
+export async function compressPortraitPhoto(input, { maxWidth = 320, maxHeight = 400, maxChars = 280000 } = {}) {
+  if (!input || typeof window === 'undefined') return '';
+  try {
+    if (typeof input === 'string') {
+      const trimmed = input.trim();
+      if (!trimmed) return '';
+      if (!trimmed.startsWith('data:image/')) return trimmed;
+      if (trimmed.length <= maxChars) return trimmed;
+    }
+
+    let source = null;
+    if (typeof Blob !== 'undefined' && input instanceof Blob && typeof createImageBitmap === 'function') {
+      try {
+        source = await createImageBitmap(input, { imageOrientation: 'from-image' });
+      } catch {
+        source = null;
+      }
+    }
+
+    if (!source) {
+      const srcDataUrl =
+        typeof input === 'string'
+          ? input
+          : await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = (ev) => resolve(ev.target?.result || '');
+              reader.onerror = reject;
+              reader.readAsDataURL(input);
+            });
+      if (!srcDataUrl) return '';
+      source = await new Promise((resolve, reject) => {
+        const img = new window.Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = srcDataUrl;
+      });
+    }
+
+    const iw = source.naturalWidth || source.width;
+    const ih = source.naturalHeight || source.height;
+    if (!iw || !ih) return typeof input === 'string' ? input : '';
+
+    const targetRatio = maxWidth / maxHeight;
+    const currentRatio = iw / ih;
+    let sx = 0, sy = 0, sWidth = iw, sHeight = ih;
+    if (currentRatio > targetRatio) {
+      sWidth = ih * targetRatio;
+      sx = (iw - sWidth) / 2;
+    } else {
+      sHeight = iw / targetRatio;
+      sy = Math.max(0, (ih - sHeight) * 0.12);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = maxWidth;
+    canvas.height = maxHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, maxWidth, maxHeight);
+    ctx.drawImage(source, sx, sy, sWidth, sHeight, 0, 0, maxWidth, maxHeight);
+
+    for (const q of [0.82, 0.7, 0.55, 0.42]) {
+      const out = canvas.toDataURL('image/jpeg', q);
+      if (out.length <= maxChars) return out;
+    }
+
+    // Final smaller fallback for extremely noisy images
+    canvas.width = 240;
+    canvas.height = 300;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 240, 300);
+    ctx.drawImage(source, sx, sy, sWidth, sHeight, 0, 0, 240, 300);
+    return canvas.toDataURL('image/jpeg', 0.65);
+  } catch {
+    return typeof input === 'string' && input.length <= maxChars ? input : '';
+  }
+}

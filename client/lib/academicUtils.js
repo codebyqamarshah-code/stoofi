@@ -476,23 +476,14 @@ export function syncStudentSessionState(prev, field, rawValue) {
     const yr = extractYearNumber(rawValue);
     const pair = parseSessionYearPair(rawValue);
     if (pair) {
+      next.sessionStartDate = String(pair.startYear);
+      next.sessionEndDate = String(pair.endYear);
       next.sessionName = pair.text;
     } else if (yr) {
       const span = getSessionYearSpan(next.programDuration);
-      if (next.sessionStartDate && /^\d{4}-\d{2}-\d{2}/.test(next.sessionStartDate)) {
-        const updatedStart = `${yr}${next.sessionStartDate.slice(4)}`;
-        next.sessionStartDate = updatedStart;
-        const dur = normalizeProgramDuration(next.programDuration) || (span > 1 ? `${span} Year` : '1 Year');
-        const calcEnd = calculateSessionEndFromDuration(updatedStart, dur);
-        if (calcEnd) next.sessionEndDate = calcEnd;
-      }
-      next.sessionName = deriveSessionRangeLabel({
-        academicYear: String(yr),
-        sessionStartDate: next.sessionStartDate,
-        sessionEndDate: next.sessionEndDate,
-        programDuration: next.programDuration,
-        admissionNo: next.admissionNo
-      });
+      next.sessionStartDate = String(yr);
+      next.sessionEndDate = String(yr + span);
+      next.sessionName = `${yr} - ${yr + span}`;
     }
     return next;
   }
@@ -500,19 +491,21 @@ export function syncStudentSessionState(prev, field, rawValue) {
   if (field === 'programDuration') {
     const dur = normalizeProgramDuration(rawValue) || rawValue;
     next.programDuration = dur;
-    if (next.sessionStartDate && dur) {
-      const calcEnd = calculateSessionEndFromDuration(next.sessionStartDate, dur);
-      if (calcEnd) next.sessionEndDate = calcEnd;
-    }
     const startYear =
       extractYearNumber(next.sessionStartDate) ||
       extractYearNumber(next.academicYear || next.admissionYear) ||
       extractYearNumber(next.admissionNo, { allowAdmPrefix: true });
     if (startYear) {
-      const endYear = extractYearNumber(next.sessionEndDate);
       const span = getSessionYearSpan(dur);
-      next.sessionName =
-        endYear && endYear > startYear ? `${startYear} - ${endYear}` : `${startYear} - ${startYear + span}`;
+      const endYr = startYear + span;
+      next.sessionStartDate = next.sessionStartDate && /^\d{4}-\d{2}-\d{2}/.test(next.sessionStartDate)
+        ? next.sessionStartDate
+        : String(startYear);
+      next.sessionEndDate = /^\d{4}-\d{2}-\d{2}/.test(String(next.sessionStartDate || ''))
+        ? (calculateSessionEndFromDuration(next.sessionStartDate, dur) || String(endYr))
+        : String(endYr);
+      const finalEndYear = extractYearNumber(next.sessionEndDate) || endYr;
+      next.sessionName = finalEndYear > startYear ? `${startYear} - ${finalEndYear}` : `${startYear} - ${endYr}`;
     }
     return next;
   }
@@ -520,18 +513,21 @@ export function syncStudentSessionState(prev, field, rawValue) {
   if (field === 'sessionStartDate') {
     const nextStart = String(rawValue || '').trim();
     next.sessionStartDate = nextStart;
-    if (nextStart && next.programDuration) {
-      const calcEnd = calculateSessionEndFromDuration(nextStart, next.programDuration);
-      if (calcEnd) next.sessionEndDate = calcEnd;
-    }
     const startYear = extractYearNumber(nextStart);
     if (startYear) {
       if ('academicYear' in next) next.academicYear = String(startYear);
       if ('admissionYear' in next) next.admissionYear = String(startYear);
-      const endYear = extractYearNumber(next.sessionEndDate);
       const span = getSessionYearSpan(next.programDuration);
-      next.sessionName =
-        endYear && endYear > startYear ? `${startYear} - ${endYear}` : `${startYear} - ${startYear + span}`;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(nextStart) && next.programDuration) {
+        next.sessionEndDate = calculateSessionEndFromDuration(nextStart, next.programDuration) || String(startYear + span);
+      } else {
+        const curEnd = extractYearNumber(next.sessionEndDate);
+        if (!curEnd || curEnd < startYear || Boolean(next.programDuration)) {
+          next.sessionEndDate = String(startYear + span);
+        }
+      }
+      const endYear = extractYearNumber(next.sessionEndDate) || (startYear + span);
+      next.sessionName = endYear > startYear ? `${startYear} - ${endYear}` : `${startYear} - ${startYear + span}`;
     }
     return next;
   }
@@ -559,10 +555,15 @@ export function syncStudentSessionState(prev, field, rawValue) {
       if ('admissionYear' in next) {
         next.admissionYear = String(yr);
       }
-      const startYrFromDate = extractYearNumber(next.sessionStartDate);
-      if (startYrFromDate && startYrFromDate !== yr) {
-        next.sessionStartDate = '';
-        next.sessionEndDate = '';
+      if (pair) {
+        next.sessionStartDate = String(pair.startYear);
+        next.sessionEndDate = String(pair.endYear);
+      } else {
+        const startYrFromDate = extractYearNumber(next.sessionStartDate);
+        if (startYrFromDate && startYrFromDate !== yr) {
+          next.sessionStartDate = String(yr);
+          next.sessionEndDate = '';
+        }
       }
     }
     return next;

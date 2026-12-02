@@ -340,7 +340,6 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
       addRow('Class & Sec:', `${className} (${section})`, [primaryR, primaryG, primaryB]);
       addRow('Roll Number:', rollNo);
       addRow('DOB:', dob);
-      if (sessionInfo.duration) addRow('Duration:', sessionInfo.duration, [primaryR, primaryG, primaryB]);
       addRow('Session:', sessionInfo.yearsText);
       if (fatherName) addRow('Guardian:', fatherName);
     } else {
@@ -537,7 +536,7 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     doc.setTextColor(15, 23, 42);
     doc.text(String(fatherName || '—').slice(0, 26), rightX, 29.0);
 
-    // Class / Programme Block + Duration Badge
+    // Class / Programme Block
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(3.8);
     doc.setTextColor(slateR, slateG, slateB);
@@ -546,19 +545,7 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(5.8);
     doc.setTextColor(navyR, navyG, navyB);
-    doc.text(displayClass.slice(0, sessionInfo.duration ? 21 : 26), rightX, 36.4);
-
-    if (sessionInfo.duration) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(3.5);
-      doc.setTextColor(slateR, slateG, slateB);
-      doc.text('DURATION', width - 3.5, 33.0, { align: 'right' });
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(5.0);
-      doc.setTextColor(navyR, navyG, navyB);
-      doc.text(String(sessionInfo.duration).slice(0, 12), width - 3.5, 36.4, { align: 'right' });
-    }
+    doc.text(displayClass.slice(0, 26), rightX, 36.4);
 
     // Roll No & Session Info Box
     const boxX = rightX;
