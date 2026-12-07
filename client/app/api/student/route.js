@@ -90,7 +90,7 @@ export async function GET(req) {
     const view = searchParams.get('view') || searchParams.get('select') || '';
     const isCompact = view === 'compact' || searchParams.get('compact') === 'true' || rawLimit > 30;
     const requestedLimit = rawLimit > 0 ? rawLimit : (isCompact ? 100 : 20);
-    const limit = isCompact ? Math.min(Math.max(1, requestedLimit), 200) : Math.min(Math.max(1, requestedLimit), 25);
+    const limit = isCompact ? Math.min(Math.max(1, requestedLimit), 1000) : Math.min(Math.max(1, requestedLimit), 25);
     const search = searchParams.get('search') || '';
     const className = searchParams.get('className') || '';
     const section = searchParams.get('section') || '';
@@ -131,6 +131,8 @@ export async function GET(req) {
                 { lastName: { $regex: parts.slice(1).join(' '), $options: 'i' } }
               ]
             },
+            { studentName: { $regex: n, $options: 'i' } },
+            { fullName: { $regex: n, $options: 'i' } },
             { firstName: { $regex: n, $options: 'i' } },
             { lastName: { $regex: n, $options: 'i' } }
           ]
@@ -138,6 +140,8 @@ export async function GET(req) {
       } else {
         andConditions.push({
           $or: [
+            { studentName: { $regex: n, $options: 'i' } },
+            { fullName: { $regex: n, $options: 'i' } },
             { firstName: { $regex: n, $options: 'i' } },
             { lastName: { $regex: n, $options: 'i' } }
           ]
@@ -181,7 +185,10 @@ export async function GET(req) {
     if (academicYear && academicYear !== 'All Years' && academicYear !== 'All' && academicYear.trim()) {
       const y = academicYear.replace(/\D/g, '').trim() || academicYear.trim();
       andConditions.push({
-        academicYear: { $regex: y, $options: 'i' }
+        $or: [
+          { academicYear: { $regex: y, $options: 'i' } },
+          { sessionName: { $regex: y, $options: 'i' } }
+        ]
       });
     }
 

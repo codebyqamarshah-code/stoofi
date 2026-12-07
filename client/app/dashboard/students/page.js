@@ -333,22 +333,22 @@ export default function StudentListPage() {
       </div>
 
       <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-zinc-100 flex justify-between items-center flex-wrap gap-2 bg-zinc-50/50">
+        <div className="p-4 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-50/50">
           <h2 className="text-base font-bold text-zinc-900">Select Criteria</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <Button 
               type="button"
               onClick={() => setIsImportModalOpen(true)}
-              className="bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 font-bold flex items-center gap-2 cursor-pointer text-xs h-9 px-3.5 shadow-xs"
+              className="flex-1 sm:flex-initial justify-center whitespace-nowrap bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 font-bold flex items-center gap-1.5 cursor-pointer text-xs h-9 px-3 shadow-xs"
             >
-              <Upload className="h-4 w-4 text-zinc-900" /> IMPORT STUDENTS
+              <Upload className="h-4 w-4 text-zinc-900 shrink-0" /> IMPORT STUDENTS
             </Button>
-            <Link href="/dashboard/students/add">
+            <Link href="/dashboard/students/add" className="flex-1 sm:flex-initial">
               <Button 
                 type="button"
-                className="bg-black hover:bg-zinc-800 text-white font-bold flex items-center gap-2 cursor-pointer text-xs h-9 px-4 shadow-sm"
+                className="w-full justify-center whitespace-nowrap bg-black hover:bg-zinc-800 text-white font-bold flex items-center gap-1.5 cursor-pointer text-xs h-9 px-3.5 shadow-sm"
               >
-                <Plus className="h-4 w-4 text-zinc-950" /> ADD STUDENT
+                <Plus className="h-4 w-4 text-white shrink-0" /> ADD STUDENT
               </Button>
             </Link>
           </div>
@@ -359,7 +359,12 @@ export default function StudentListPage() {
             <SearchableSelect 
               name="academicYear" 
               value={academicYear} 
-              onChange={(e) => setAcademicYear(e.target.value)} 
+              onChange={(e) => {
+                const val = e.target.value;
+                setAcademicYear(val);
+                setPage(1);
+                setAppliedFilters(prev => ({ ...prev, academicYear: val }));
+              }} 
               placeholder="Select Year"
               options={ACADEMIC_YEARS} 
             />
@@ -369,7 +374,12 @@ export default function StudentListPage() {
             <SearchableSelect 
               name="classFilter" 
               value={classFilter} 
-              onChange={(e) => setClassFilter(e.target.value)} 
+              onChange={(e) => {
+                const val = e.target.value;
+                setClassFilter(val);
+                setPage(1);
+                setAppliedFilters(prev => ({ ...prev, classFilter: val }));
+              }} 
               placeholder="Select Class"
               options={[{ label: 'All Classes', value: '' }, ...classes.map(c => ({ label: c.name, value: c.name }))]} 
             />
@@ -379,7 +389,12 @@ export default function StudentListPage() {
             <SearchableSelect 
               name="sectionFilter" 
               value={sectionFilter} 
-              onChange={(e) => setSectionFilter(e.target.value)} 
+              onChange={(e) => {
+                const val = e.target.value;
+                setSectionFilter(val);
+                setPage(1);
+                setAppliedFilters(prev => ({ ...prev, sectionFilter: val }));
+              }} 
               placeholder="Select Section"
               options={[{ label: 'All Sections', value: '' }, ...sections.map(s => ({ label: s.name, value: s.name }))]} 
             />
@@ -390,6 +405,7 @@ export default function StudentListPage() {
               placeholder="Name" 
               value={nameFilter}
               onChange={(e) => setNameFilter(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
               className="bg-white border-zinc-200 text-zinc-900 rounded-xl" 
             />
           </div>
@@ -399,10 +415,11 @@ export default function StudentListPage() {
               placeholder="Roll or Admission No" 
               value={rollFilter}
               onChange={(e) => setRollFilter(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
               className="bg-white border-zinc-200 text-zinc-900 rounded-xl" 
             />
           </div>
-          <div className="flex items-end justify-end gap-2">
+          <div className="flex items-end justify-end gap-2 flex-wrap">
             <Button 
               type="button"
               variant="outline"
@@ -425,7 +442,7 @@ export default function StudentListPage() {
       </div>
 
       <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-xs h-full flex flex-col">
-        <div className="p-4 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-zinc-50/50">
+        <div className="p-4 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-50/50">
           <div className="flex items-center gap-3">
             <h2 className="text-base font-bold text-zinc-900">Student List</h2>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-700 border border-zinc-200">
@@ -433,8 +450,8 @@ export default function StudentListPage() {
             </span>
           </div>
           
-          <div className="flex flex-col sm:flex-row items-center gap-4">
-            <div className="relative">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+            <div className="relative w-full sm:w-auto">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
               <Input 
                 placeholder="QUICK SEARCH" 
@@ -444,7 +461,9 @@ export default function StudentListPage() {
               />
             </div>
             
-            <TableExportToolbar data={exportData} filename="PakRoyal_Students" title="Student Directory Report" />
+            <div className="flex justify-end max-w-full overflow-x-auto">
+              <TableExportToolbar data={exportData} filename="PakRoyal_Students" title="Student Directory Report" />
+            </div>
           </div>
         </div>
         

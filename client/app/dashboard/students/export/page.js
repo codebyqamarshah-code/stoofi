@@ -7,16 +7,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { sortClassesAcademic } from '@/lib/academicUtils';
+import { sortClassesAcademic, extractYearNumber } from '@/lib/academicUtils';
 import api from '@/services/api';
 import { exportToCSV, exportToExcel, exportToPDF, printData } from '@/lib/exportUtils';
 import { formatDateDMY } from '@/lib/utils';
 import StudentImportModal from '@/components/StudentImportModal';
 
 const ACADEMIC_YEARS = [
+  { label: 'All Academic Years', value: '' },
+  { label: '2027', value: '2027' },
   { label: '2026', value: '2026' },
   { label: '2025', value: '2025' },
   { label: '2024', value: '2024' },
+  { label: '2023', value: '2023' },
 ];
 
 const FALLBACK_CLASSES = [
@@ -56,8 +59,8 @@ export default function StudentExportPage() {
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters
-  const [academicYear, setAcademicYear] = useState('2026');
+  // Filters (default to All Academic Years so all students load & filter predictably)
+  const [academicYear, setAcademicYear] = useState('');
   const [classFilter, setClassFilter] = useState('');
   const [sectionFilter, setSectionFilter] = useState('');
   const [genderFilter, setGenderFilter] = useState('');
@@ -74,25 +77,69 @@ export default function StudentExportPage() {
   const fetchStudents = async () => {
     try {
       setLoading(true);
-      const [stuRes, classRes, secRes] = await Promise.all([
-        api.get('/student').catch(() => null),
+      const [firstStuRes, classRes, secRes] = await Promise.all([
+        api.get('/student', { params: { view: 'compact', limit: 1000, page: 1 } }).catch(() => null),
         api.get('/class').catch(() => null),
         api.get('/section').catch(() => null),
       ]);
 
-      let list = [];
-      if (Array.isArray(stuRes?.data)) list = stuRes.data;
-      else if (Array.isArray(stuRes?.students)) list = stuRes.students;
-      else if (Array.isArray(stuRes)) list = stuRes;
+      const extractList = (res) => {
+        if (Array.isArray(res?.data)) return res.data;
+        if (Array.isArray(res?.students)) return res.students;
+        if (Array.isArray(res)) return res;
+        return [];
+      };
+
+      let list = extractList(firstStuRes);
+      const totalPages = firstStuRes?.pagination?.totalPages || 1;
+      if (totalPages > 1) {
+        const extraReqs = [];
+        for (let p = 2; p <= totalPages; p++) {
+          extraReqs.push(
+            api.get('/student', { params: { view: 'compact', limit: 1000, page: p } }).catch(() => null)
+          );
+        }
+        const extraResults = await Promise.all(extraReqs);
+        extraResults.forEach((r) => {
+          list = list.concat(extractList(r));
+        });
+      }
 
       setStudents(list);
 
-      if (classRes?.success && Array.isArray(classRes.data) && classRes.data.length > 0) {
-        setClasses(classRes.data);
-      }
-      if (secRes?.success && Array.isArray(secRes.data) && secRes.data.length > 0) {
-        setSections(secRes.data);
-      }
+      // Merge DB classes + classes found on loaded students so filters never miss a student's class
+      const classMap = new Map();
+      const apiClasses = classRes?.success && Array.isArray(classRes.data) && classRes.data.length > 0
+        ? classRes.data
+        : FALLBACK_CLASSES;
+      apiClasses.forEach(c => {
+        const nm = String(c?.name || c || '').trim();
+        if (nm) classMap.set(nm.toLowerCase(), { _id: c?._id || nm, name: nm });
+      });
+      list.forEach(s => {
+        const nm = String(s?.className || '').trim();
+        if (nm && !classMap.has(nm.toLowerCase())) {
+          classMap.set(nm.toLowerCase(), { _id: `stu-${nm}`, name: nm });
+        }
+      });
+      setClasses(sortClassesAcademic(Array.from(classMap.values())));
+
+      // Merge DB sections + sections found on loaded students (normalized without "Section " prefix)
+      const secMap = new Map();
+      const apiSecs = secRes?.success && Array.isArray(secRes.data) && secRes.data.length > 0
+        ? secRes.data
+        : FALLBACK_SECTIONS;
+      apiSecs.forEach(s => {
+        const nm = String(s?.name || s || '').replace(/^Section\s+/i, '').trim();
+        if (nm) secMap.set(nm.toLowerCase(), { _id: s?._id || nm, name: nm });
+      });
+      list.forEach(s => {
+        const nm = String(s?.section || '').replace(/^Section\s+/i, '').trim();
+        if (nm && !secMap.has(nm.toLowerCase())) {
+          secMap.set(nm.toLowerCase(), { _id: `sec-${nm}`, name: nm });
+        }
+      });
+      setSections(Array.from(secMap.values()));
     } catch (err) {
       console.error(err);
       setStudents([]);
@@ -107,18 +154,45 @@ export default function StudentExportPage() {
 
   // Filtered dataset
   const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const targetYear = academicYear ? String(academicYear).trim() : '';
+    const normClassFilter = classFilter ? String(classFilter).replace(/^Class\s+/i, '').trim().toLowerCase() : '';
+    const normSecFilter = sectionFilter ? String(sectionFilter).replace(/^Section\s+/i, '').trim().toLowerCase() : '';
+    const normGenderFilter = genderFilter ? String(genderFilter).trim().toLowerCase() : '';
+
     return students.filter(s => {
-      if (classFilter && s.className !== classFilter) return false;
-      if (sectionFilter && s.section !== sectionFilter) return false;
-      if (genderFilter && s.gender !== genderFilter) return false;
-      if (academicYear && s.academicYear && s.academicYear !== academicYear) return false;
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        const fullName = `${s.firstName || ''} ${s.lastName || ''}`.toLowerCase();
-        const matchAdm = s.admissionNo?.toLowerCase().includes(q);
-        const matchRoll = s.rollNo?.toLowerCase().includes(q);
-        const matchFather = s.fatherName?.toLowerCase().includes(q);
-        if (!fullName.includes(q) && !matchAdm && !matchRoll && !matchFather) return false;
+      if (normClassFilter) {
+        const stuClass = String(s.className || '').replace(/^Class\s+/i, '').trim().toLowerCase();
+        if (stuClass !== normClassFilter && !stuClass.includes(normClassFilter)) return false;
+      }
+      if (normSecFilter) {
+        const stuSec = String(s.section || '').replace(/^Section\s+/i, '').trim().toLowerCase();
+        if (stuSec !== normSecFilter) return false;
+      }
+      if (normGenderFilter) {
+        if (String(s.gender || '').trim().toLowerCase() !== normGenderFilter) return false;
+      }
+      if (targetYear) {
+        const stuYear =
+          extractYearNumber(s.academicYear) ||
+          extractYearNumber(s.sessionName) ||
+          extractYearNumber(s.admissionNo, { allowAdmPrefix: true });
+        if (String(stuYear || '') !== targetYear && !String(s.academicYear || '').includes(targetYear) && !String(s.sessionName || '').includes(targetYear)) {
+          return false;
+        }
+      }
+      if (q) {
+        const fullName = `${s.firstName || ''} ${s.lastName || ''}`.trim().toLowerCase();
+        const studentName = String(s.studentName || s.fullName || '').toLowerCase();
+        const matchAdm = String(s.admissionNo || '').toLowerCase().includes(q);
+        const matchRoll = String(s.rollNo || '').toLowerCase().includes(q);
+        const matchCode = String(s.studentCode || '').toLowerCase().includes(q);
+        const matchFather = String(s.fatherName || '').toLowerCase().includes(q);
+        const matchClass = String(s.className || '').toLowerCase().includes(q);
+        const matchPhone = String(s.phone || '').toLowerCase().includes(q);
+        if (!fullName.includes(q) && !studentName.includes(q) && !matchAdm && !matchRoll && !matchCode && !matchFather && !matchClass && !matchPhone) {
+          return false;
+        }
       }
       return true;
     });
@@ -180,7 +254,7 @@ export default function StudentExportPage() {
     setSectionFilter('');
     setGenderFilter('');
     setSearchQuery('');
-    setAcademicYear('2026');
+    setAcademicYear('');
   };
 
   return (
@@ -203,12 +277,12 @@ export default function StudentExportPage() {
       {/* Top Action Bar: Quick Import & Template */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Import Banner */}
-        <div className="p-5 rounded-xl bg-white border border-zinc-200 shadow-xs flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+        <div className="p-4 sm:p-5 rounded-xl bg-white border border-zinc-200 shadow-xs flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
             <div className="h-10 w-10 rounded-lg bg-white border border-zinc-200 shadow-xs flex items-center justify-center text-zinc-950 shrink-0">
               <Upload className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-zinc-950">Import Students from Excel</h3>
               <p className="text-xs text-zinc-400">Bulk upload student records with auto column matching</p>
             </div>
@@ -223,19 +297,19 @@ export default function StudentExportPage() {
         </div>
 
         {/* Total Summary */}
-        <div className="p-5 rounded-xl bg-white border border-zinc-200 shadow-xs flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+        <div className="p-4 sm:p-5 rounded-xl bg-white border border-zinc-200 shadow-xs flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
             <div className="h-10 w-10 rounded-lg bg-white border border-zinc-200 shadow-xs flex items-center justify-center text-zinc-950 shrink-0">
               <FileSpreadsheet className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-zinc-950">Matching Students</h3>
               <p className="text-xs text-zinc-400">
                 {loading ? 'Counting...' : `Ready to export ${filteredStudents.length} of ${students.length} total students`}
               </p>
             </div>
           </div>
-          <div className="text-xl font-extrabold text-zinc-950 bg-white border border-zinc-200 shadow-xs px-3 py-1.5 rounded-lg">
+          <div className="text-xl font-extrabold text-zinc-950 bg-white border border-zinc-200 shadow-xs px-3 py-1.5 rounded-lg shrink-0">
             {filteredStudents.length}
           </div>
         </div>
@@ -265,6 +339,7 @@ export default function StudentExportPage() {
               name="academicYear"
               value={academicYear}
               onChange={(e) => setAcademicYear(e.target.value)}
+              placeholder="All Academic Years"
               options={ACADEMIC_YEARS}
             />
           </div>
@@ -309,10 +384,12 @@ export default function StudentExportPage() {
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
               <Input
+                name="student-export-keyword"
+                autoComplete="off"
                 placeholder="Name / Roll / Adm No"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 bg-white border-zinc-300 text-zinc-950 text-xs font-medium text-zinc-950"
+                className="pl-8 bg-white border-zinc-300 text-zinc-950 text-xs font-medium"
               />
             </div>
           </div>

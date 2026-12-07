@@ -42,13 +42,18 @@ export default function TableExportToolbar({
   const updateCoords = () => {
     if (dotsButtonRef.current && typeof window !== 'undefined') {
       const rect = dotsButtonRef.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const openUp = spaceBelow < 380 && rect.top > 380;
-      const right = Math.max(16, window.innerWidth - rect.right);
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const popoverWidth = Math.min(288, Math.max(220, vw - 24));
+      const spaceBelow = vh - rect.bottom;
+      const openUp = spaceBelow < 360 && rect.top > spaceBelow;
+      const preferredLeft = rect.right - popoverWidth;
+      const clampedLeft = Math.max(12, Math.min(preferredLeft, vw - popoverWidth - 12));
       setDropdownCoords({
         top: openUp ? 'auto' : `${rect.bottom + 8}px`,
-        bottom: openUp ? `${window.innerHeight - rect.top + 8}px` : 'auto',
-        right: `${right}px`,
+        bottom: openUp ? `${vh - rect.top + 8}px` : 'auto',
+        left: `${clampedLeft}px`,
+        width: `${popoverWidth}px`,
         openUp
       });
     }
@@ -370,10 +375,12 @@ export default function TableExportToolbar({
             position: 'fixed',
             top: dropdownCoords.top,
             bottom: dropdownCoords.bottom,
-            right: dropdownCoords.right,
+            left: dropdownCoords.left,
+            width: dropdownCoords.width,
+            maxWidth: 'calc(100vw - 24px)',
             zIndex: 99999
           }}
-          className="w-72 bg-white dark:bg-zinc-50 border border-zinc-200 dark:border-zinc-300 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          className="bg-white dark:bg-zinc-50 border border-zinc-200 dark:border-zinc-300 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-2.5 bg-zinc-50/80 dark:bg-zinc-100/80 border-b border-zinc-200 dark:border-zinc-200">
@@ -389,7 +396,7 @@ export default function TableExportToolbar({
             </button>
           </div>
 
-          <div className="p-3 space-y-3 max-h-80 overflow-y-auto custom-scrollbar">
+          <div className="p-3 space-y-3 max-h-[60vh] overflow-y-auto custom-scrollbar">
             {/* Column Visibility Section */}
             <div>
               <div className="text-[11px] font-bold uppercase text-zinc-500 tracking-wider mb-2 flex items-center justify-between">
