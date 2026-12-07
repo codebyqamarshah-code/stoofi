@@ -303,18 +303,25 @@ exports.register = async (req, res, next) => {
       cnicFront: cnicFront || '',
       cnicBack: cnicBack || '',
       ...(roleModel ? { roleModel } : {}),
-      status: 'Active', // forced to Active to satisfy enum
+      status: 'Active',
       avatar: picture || ''
     };
 
     if (finalRole === 'Student') {
       userPayload.subscription = {
         plan: 'Free Trial',
-        status: 'Active', // forced to Active to satisfy enum
+        status: 'Active',
         startDate: new Date(),
         endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
       };
     }
+
+    const superAdminExistsForApproval = await User.exists({ role: 'Super Admin' });
+    const requiresSuperAdminApproval = !(finalRole === 'Super Admin' && !superAdminExistsForApproval);
+    userPayload.status = requiresSuperAdminApproval ? 'Pending' : 'Active';
+    userPayload.approvalStatus = requiresSuperAdminApproval ? 'pending' : 'approved';
+    userPayload.loginEnabled = !requiresSuperAdminApproval;
+    userPayload.signupRoleRequested = finalRole;
 
     const user = await User.create(userPayload);
 
@@ -380,12 +387,52 @@ exports.register = async (req, res, next) => {
     }
 
     try {
-      await Notification.create({ title: 'New Registration', message: `${finalRole} ${resolvedFullName} just registered.`, type: 'Registration', audience: 'Super Admin' });
+      await Notification.create({
+        title: 'New Signup Approval Required',
+        message: `${resolvedFullName} (${user.email}) registered as ${finalRole} and is waiting for Super Admin login permission approval.`,
+        type: 'Registration',
+        audience: 'Super Admin',
+        link: '/dashboard/roles/login-permission?tab=pending',
+        metadata: {
+          userId: String(user._id),
+          fullName: resolvedFullName,
+          email: user.email,
+          role: finalRole,
+          action: 'signup_approval'
+        }
+      });
       if (finalRole === 'Student') {
         await Notification.create({ title: 'New Student Enrolled', message: `Student ${resolvedFullName} has registered.`, type: 'Registration', audience: 'Teacher' });
       }
     } catch (e) {
       console.error('Notification creation error during register:', e);
+    }
+
+    if (requiresSuperAdminApproval) {
+      const mongoose = require('mongoose');
+      const linkedMatch = { $or: [{ user: user._id }, { email: user.email }] };
+      await Promise.all([
+        mongoose.models.Student?.updateMany(linkedMatch, { $set: { status: 'Pending', loginEnabled: false } }).catch(() => null),
+        mongoose.models.Staff?.updateMany(linkedMatch, { $set: { status: 'Pending', loginEnabled: false } }).catch(() => null),
+        mongoose.models.Teacher?.updateMany(linkedMatch, { $set: { status: 'Pending', loginEnabled: false } }).catch(() => null)
+      ]);
+
+      return res.status(201).json({
+        success: true,
+        requiresApproval: true,
+        message: `Registration submitted! Your ${finalRole} account is pending Super Admin approval. You will not be able to sign in until the Super Admin grants you login access.`,
+        data: {
+          _id: user._id,
+          fullName: user.fullName || user.username,
+          name: user.fullName || user.username,
+          username: user.username,
+          email: user.email,
+          role: user.role,
+          status: 'Pending',
+          approvalStatus: 'pending',
+          loginEnabled: false
+        }
+      });
     }
 
     // Generate token
@@ -531,8 +578,30 @@ exports.login = async (req, res, next) => {
       await user.save({ validateBeforeSave: false });
     }
 
-    if (user.status !== 'Active') {
-      return res.status(401).json({ success: false, message: 'Account is inactive' });
+    if (user.approvalStatus === 'pending' || user.status === 'Pending') {
+      return res.status(403).json({
+        success: false,
+        isAccessDenied: true,
+        isPendingApproval: true,
+        message: 'Permission Denied: Your account is pending Super Admin approval. You cannot log in until the Super Admin grants you login access.'
+      });
+    }
+    if (user.approvalStatus === 'rejected' || user.status === 'Rejected') {
+      return res.status(403).json({
+        success: false,
+        isAccessDenied: true,
+        isRejected: true,
+        message: user.rejectionReason
+          ? `Access Declined: Your signup request was rejected by the Super Admin (${user.rejectionReason}).`
+          : 'Access Declined: Your signup request was rejected by the Super Admin.'
+      });
+    }
+    if (user.status !== 'Active' || user.loginEnabled === false) {
+      return res.status(403).json({
+        success: false,
+        isAccessDenied: true,
+        message: 'Access Denied: Your login access has been disabled by the administrator.'
+      });
     }
 
     // Check if the current device/browser is already a verified trusted device

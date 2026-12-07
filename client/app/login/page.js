@@ -587,7 +587,13 @@ export default function LoginPage() {
                 <ShieldAlert className="w-10 h-10 text-red-600" />
               </div>
             </div>
-            <h2 className="text-xl font-bold text-zinc-900 mb-2">Access Denied</h2>
+            <h2 className="text-xl font-bold text-zinc-900 mb-2">
+              {/pending.*approval/i.test(accessDeniedMessage || '')
+                ? 'Approval Pending'
+                : /rejected|declined/i.test(accessDeniedMessage || '')
+                ? 'Access Declined'
+                : 'Access Denied'}
+            </h2>
             <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
               {accessDeniedMessage || 'Your account has been disabled by the administrator. Please contact your system administrator for assistance.'}
             </p>

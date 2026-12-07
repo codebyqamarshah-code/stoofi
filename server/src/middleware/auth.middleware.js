@@ -54,8 +54,20 @@ exports.protect = async (req, res, next) => {
       }
     }
 
-    if (req.user.status !== 'Active') {
-      return res.status(401).json({ success: false, message: 'Account is inactive' });
+    if (
+      req.user.approvalStatus === 'pending' ||
+      req.user.approvalStatus === 'rejected' ||
+      req.user.loginEnabled === false ||
+      req.user.status !== 'Active'
+    ) {
+      return res.status(403).json({
+        success: false,
+        isAccessDenied: true,
+        isPendingApproval: req.user.approvalStatus === 'pending' || req.user.status === 'Pending',
+        message: req.user.approvalStatus === 'pending' || req.user.status === 'Pending'
+          ? 'Permission Denied: Account is pending Super Admin approval.'
+          : 'Access Denied: Account login access is disabled.'
+      });
     }
 
     if (req.user.role === 'Student' && req.user.subscription?.endDate) {

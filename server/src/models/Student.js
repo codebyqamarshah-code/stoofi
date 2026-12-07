@@ -64,6 +64,8 @@ const schema = new mongoose.Schema({
   emergencyContactPhone: { type: String },
   isPermanentProfile: { type: Boolean, default: true },
   activeEnrollmentCount: { type: Number, default: 1 },
+  status: { type: String, enum: ['Active', 'Inactive', 'Pending', 'Rejected'], default: 'Active' },
+  loginEnabled: { type: Boolean, default: true },
 
   // Parents Info
   fatherName: { type: String },

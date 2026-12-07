@@ -2,6 +2,101 @@ import { User, Student, Staff, Teacher } from '@/lib/models';
 
 const STAFF_ROLES = ['Teacher', 'Staff', 'Admin', 'Super Admin', 'Accountant', 'Librarian'];
 
+/**
+ * Evaluates whether a user account has active Super Admin approval and login permission.
+ * Preserves seamless access for pre-existing legacy accounts whose approvalStatus/loginEnabled may be unset.
+ */
+export function evaluateUserAccess(user, linkedRecord = null) {
+  if (!user) {
+    return {
+      allowed: false,
+      reason: 'disabled',
+      isPendingApproval: false,
+      isRejected: false,
+      statusCode: 403,
+      message: 'Access Denied: Account record not found.'
+    };
+  }
+
+  if (user.approvalStatus === 'pending' || user.status === 'Pending') {
+    return {
+      allowed: false,
+      reason: 'pending',
+      isPendingApproval: true,
+      isRejected: false,
+      statusCode: 403,
+      message: 'Permission Denied: Your account is pending Super Admin approval. You do not have login access until the Super Admin approves your account.'
+    };
+  }
+
+  if (user.approvalStatus === 'rejected' || user.status === 'Rejected') {
+    const reasonSuffix = user.rejectionReason ? ` Reason: ${user.rejectionReason}` : '';
+    return {
+      allowed: false,
+      reason: 'rejected',
+      isPendingApproval: false,
+      isRejected: true,
+      statusCode: 403,
+      message: `Access Declined: Your registration request was rejected by the Super Admin.${reasonSuffix}`
+    };
+  }
+
+  const userDisabled = user.status === 'Inactive' || user.loginEnabled === false;
+  const linkedDisabled = Boolean(linkedRecord && (linkedRecord.status === 'Inactive' || linkedRecord.loginEnabled === false));
+
+  if (userDisabled || linkedDisabled) {
+    return {
+      allowed: false,
+      reason: 'disabled',
+      isPendingApproval: false,
+      isRejected: false,
+      statusCode: 403,
+      message: 'Access Denied: Your login permission has been disabled by the administrator. Please contact your Super Admin.'
+    };
+  }
+
+  if (user.status !== 'Active' && user.status !== undefined) {
+    return {
+      allowed: false,
+      reason: 'disabled',
+      isPendingApproval: false,
+      isRejected: false,
+      statusCode: 403,
+      message: 'Access Denied: Your account is currently inactive. Please contact your Super Admin.'
+    };
+  }
+
+  return {
+    allowed: true,
+    reason: 'ok',
+    isPendingApproval: false,
+    isRejected: false,
+    statusCode: 200,
+    message: 'OK'
+  };
+}
+
+/**
+ * Builds role- and user-aware Notification query filter matching backend behavior.
+ */
+export function buildNotificationFilter(role = 'Student', userId = null) {
+  const normalizedRole = String(role || 'Student').trim() || 'Student';
+  const broadcastFilter = {
+    audience: { $in: [normalizedRole, 'All'] },
+    $or: [{ recipientId: null }, { recipientId: { $exists: false } }]
+  };
+
+  if (userId) {
+    return {
+      $or: [
+        { recipientId: userId },
+        broadcastFilter
+      ]
+    };
+  }
+  return broadcastFilter;
+}
+
 const DIRECT_USER_FIELDS = [
   'fullName', 'gender', 'maritalStatus', 'fatherName', 'motherName',
   'qualifications', 'drivingLicense', 'permanentAddress', 'city',

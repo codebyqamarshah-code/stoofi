@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { User, Student, Staff, Teacher, AccountantInvitation } from '@/lib/models';
+import { User, Student, Staff, Teacher, AccountantInvitation, Notification } from '@/lib/models';
 import { signToken } from '@/lib/jwt-secret';
 
 export async function POST(req) {
@@ -127,6 +127,12 @@ export async function POST(req) {
     const resolvedFullName = fullName ? fullName.trim() : (username || `${firstName} ${lastName}`).trim();
 
     // Create User Document
+    const superAdminExistsForApproval = await User.exists({ role: 'Super Admin' });
+    const requiresSuperAdminApproval = !(finalRole === 'Super Admin' && !superAdminExistsForApproval);
+    if (requiresSuperAdminApproval) {
+      accountStatus = 'Pending';
+    }
+
     const user = await User.create({
       fullName: resolvedFullName,
       username: uniqueUsername,
@@ -135,7 +141,9 @@ export async function POST(req) {
       role: finalRole,
       ...(roleModel ? { roleModel } : {}),
       status: accountStatus,
-      loginEnabled: accountStatus === 'Active',
+      approvalStatus: requiresSuperAdminApproval ? 'pending' : 'approved',
+      loginEnabled: !requiresSuperAdminApproval && accountStatus === 'Active',
+      signupRoleRequested: finalRole,
       avatar: picture || '',
       schoolName: schoolName || 'Main Campus',
       employeeId: employeeId || '',
@@ -260,18 +268,58 @@ export async function POST(req) {
     }
 
     if (accountStatus === 'Pending') {
-      const pendingMessage = finalRole === 'Teacher'
-        ? 'Teacher registration submitted successfully! Your account is pending Super Admin approval. You do not have permission to open the dashboard until the Super Admin activates your account.'
-        : 'Registration submitted successfully! Your account is pending Admin approval before activation.';
+      // Ensure any linked Student/Staff/Teacher document created during signup is also locked until approved
+      const linkedMatch = user.referenceId
+        ? { $or: [{ _id: user.referenceId }, { user: user._id }, { email: cleanEmail }] }
+        : { $or: [{ user: user._id }, { email: cleanEmail }] };
+
+      await Promise.all([
+        Student.updateMany(linkedMatch, { $set: { status: 'Pending', loginEnabled: false } }).catch(() => null),
+        Staff.updateMany(linkedMatch, { $set: { status: 'Pending', loginEnabled: false } }).catch(() => null),
+        Teacher.updateMany(linkedMatch, { $set: { status: 'Pending', loginEnabled: false } }).catch(() => null)
+      ]);
+
+      // Replace any partial teacher-only signup notice and guarantee one actionable Super Admin alert
+      const escapedEmail = cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedName = resolvedFullName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      await Notification.deleteMany({
+        type: 'Registration',
+        audience: 'Super Admin',
+        createdAt: { $gte: new Date(Date.now() - 15000) },
+        $or: [
+          { message: { $regex: escapedEmail, $options: 'i' } },
+          { message: { $regex: escapedName, $options: 'i' } }
+        ]
+      }).catch(() => null);
+
+      await Notification.create({
+        title: 'New Signup Approval Required',
+        message: `${resolvedFullName} (${cleanEmail}) registered as ${finalRole} and needs your approval in Login Permission Access before logging in.`,
+        type: 'Registration',
+        audience: 'Super Admin',
+        isRead: false,
+        link: '/dashboard/roles/login-permission?tab=pending',
+        metadata: {
+          userId: String(user._id),
+          fullName: resolvedFullName,
+          email: cleanEmail,
+          role: finalRole,
+          action: 'signup_approval'
+        }
+      }).catch(() => null);
+
       return NextResponse.json({
         success: true,
-        message: pendingMessage,
+        requiresApproval: true,
+        message: `Registration submitted! Your ${finalRole} account is pending Super Admin approval. You will not be able to sign in until the Super Admin grants you login access.`,
         data: {
           _id: user._id,
           fullName: user.fullName,
           email: user.email,
           role: user.role,
-          status: 'Pending'
+          status: 'Pending',
+          approvalStatus: 'pending',
+          loginEnabled: false
         }
       }, { status: 201 });
     }

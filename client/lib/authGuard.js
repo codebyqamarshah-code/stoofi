@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { User } from '@/lib/models';
 import { verifyToken } from '@/lib/jwt-secret';
+import { evaluateUserAccess } from '@/lib/authHelpers';
 
 /**
  * Validates request authorization token and verifies permissions.
@@ -62,11 +63,18 @@ export async function authenticateRequest(req, options = {}) {
       };
     }
 
-    if (user.status === 'Inactive' || user.loginEnabled === false) {
+    const accessCheck = evaluateUserAccess(user);
+    if (!accessCheck.allowed) {
       return {
         user: null,
         error: NextResponse.json(
-          { success: false, isAccessDenied: true, message: 'Access Denied: Your account login access has been disabled by the administrator.' },
+          {
+            success: false,
+            isAccessDenied: true,
+            isPendingApproval: accessCheck.isPendingApproval,
+            isRejected: accessCheck.isRejected,
+            message: accessCheck.message
+          },
           { status: 403 }
         )
       };

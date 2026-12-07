@@ -193,7 +193,13 @@ export const useAuth = create(
           if (isAccessDenied) {
             const accessDeniedMsg = respData?.message || 'Access Denied: Your account has been disabled by the administrator.';
             set({ isLoading: false, error: null, isMaintenanceMode: false });
-            return { success: false, isAccessDenied: true, message: accessDeniedMsg };
+            return {
+              success: false,
+              isAccessDenied: true,
+              isPendingApproval: Boolean(respData?.isPendingApproval),
+              isRejected: Boolean(respData?.isRejected),
+              message: accessDeniedMsg
+            };
           }
 
           let errorMsg = respData?.message || error?.message || 'Invalid credentials. Please check your details and try again.';

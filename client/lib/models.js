@@ -37,8 +37,34 @@ const userSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['Active', 'Inactive'],
+    enum: ['Active', 'Inactive', 'Pending', 'Rejected'],
     default: 'Active'
+  },
+  loginEnabled: {
+    type: Boolean,
+    default: true
+  },
+  approvalStatus: {
+    type: String,
+    enum: ['approved', 'pending', 'rejected'],
+    default: 'approved'
+  },
+  signupRoleRequested: {
+    type: String,
+    default: ''
+  },
+  approvedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  approvedAt: {
+    type: Date,
+    default: null
+  },
+  rejectionReason: {
+    type: String,
+    default: ''
   },
   lastLogin: {
     type: Date
@@ -227,6 +253,7 @@ const studentSchema = new mongoose.Schema({
   studentCode: { type: String, trim: true },
   type: { type: String, default: 'Regular' },
   status: { type: String, default: 'Active' },
+  loginEnabled: { type: Boolean, default: true },
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   isPermanentProfile: { type: Boolean, default: true },
   activeEnrollmentCount: { type: Number, default: 1 },
@@ -379,7 +406,8 @@ const staffSchema = new mongoose.Schema({
   twitter: { type: String, default: '' },
   linkedin: { type: String, default: '' },
   instagram: { type: String, default: '' },
-  status: { type: String, default: 'Active' }
+  status: { type: String, default: 'Active' },
+  loginEnabled: { type: Boolean, default: true }
 }, { timestamps: true, strict: false });
 
 // Indexes for staff lookups and filtering
@@ -401,7 +429,8 @@ const teacherSchema = new mongoose.Schema({
   cnic: { type: String },
   avatar: { type: String },
   gender: { type: String, default: 'Male' },
-  status: { type: String, enum: ['Active', 'Inactive', 'Pending'], default: 'Pending' },
+  status: { type: String, enum: ['Active', 'Inactive', 'Pending', 'Rejected'], default: 'Pending' },
+  loginEnabled: { type: Boolean, default: true },
   // Class assignment
   assignedClass: { type: String, default: '' },
   assignedSection: { type: String, default: '' },
@@ -752,7 +781,9 @@ const notificationSchema = new mongoose.Schema({
   type: { type: String, enum: ['Registration', 'Login', 'System', 'Event'], default: 'System' },
   isRead: { type: Boolean, default: false },
   audience: { type: String, default: 'Super Admin' },
-  recipientId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
+  recipientId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  link: { type: String, default: '' },
+  metadata: { type: mongoose.Schema.Types.Mixed, default: {} }
 }, { timestamps: true });
 
 export const Notification = mongoose.models.Notification || mongoose.model('Notification', notificationSchema);

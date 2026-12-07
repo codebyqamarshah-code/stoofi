@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { User } from '@/lib/models';
 import { verifyToken } from '@/lib/jwt-secret';
-import { applyUserProfileUpdate } from '@/lib/authHelpers';
+import { applyUserProfileUpdate, evaluateUserAccess } from '@/lib/authHelpers';
 
 export async function GET(req) {
   try {
@@ -24,6 +24,20 @@ export async function GET(req) {
       return NextResponse.json(
         { success: false, message: 'User not found.' },
         { status: 404 }
+      );
+    }
+
+    const accessCheck = evaluateUserAccess(user);
+    if (!accessCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          isAccessDenied: true,
+          isPendingApproval: accessCheck.isPendingApproval,
+          isRejected: accessCheck.isRejected,
+          message: accessCheck.message
+        },
+        { status: 403 }
       );
     }
 

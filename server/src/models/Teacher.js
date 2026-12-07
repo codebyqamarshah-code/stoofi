@@ -25,7 +25,8 @@ const teacherSchema = new mongoose.Schema({
   experienceYears: { type: String },
   experienceLetter: { type: String },
   joiningDate: { type: Date, default: Date.now },
-  status: { type: String, enum: ['Active', 'Inactive', 'Pending'], default: 'Pending' }
+  status: { type: String, enum: ['Active', 'Inactive', 'Pending', 'Rejected'], default: 'Pending' },
+  loginEnabled: { type: Boolean, default: true }
 }, { timestamps: true });
 
 module.exports = mongoose.model('Teacher', teacherSchema);

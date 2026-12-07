@@ -88,14 +88,28 @@ export async function POST(req) {
       );
     }
 
-    // Check pending approval
-    if (user.status === 'Pending') {
+    // Check pending / rejected approval
+    if (user.approvalStatus === 'pending' || user.status === 'Pending') {
       return NextResponse.json(
         {
           success: false,
           isAccessDenied: true,
           isPendingApproval: true,
-          message: 'Permission Denied: Your account is pending Super Admin approval. You do not have permission to open the dashboard yet. Please wait until the Super Admin activates your account.'
+          message: 'Permission Denied: Your account is pending Super Admin approval. You do not have permission to log in until the Super Admin grants you login access.'
+        },
+        { status: 403 }
+      );
+    }
+
+    if (user.approvalStatus === 'rejected' || user.status === 'Rejected') {
+      return NextResponse.json(
+        {
+          success: false,
+          isAccessDenied: true,
+          isRejected: true,
+          message: user.rejectionReason
+            ? `Access Declined: Your signup request was rejected by the Super Admin (${user.rejectionReason}).`
+            : 'Access Declined: Your signup request was rejected by the Super Admin.'
         },
         { status: 403 }
       );

@@ -1047,7 +1047,12 @@ export default function DashboardLayout({ children }) {
                               key={notif._id || notif.id || Math.random()} 
                               onClick={() => {
                                 setIsNotifOpen(false);
-                                router.push('/dashboard/settings/general/notification-setting');
+                                const targetRoute =
+                                  notif.link ||
+                                  (notif.type === 'Registration'
+                                    ? '/dashboard/roles/login-permission?tab=pending'
+                                    : '/dashboard/settings/general/notification-setting');
+                                router.push(targetRoute);
                               }}
                               className={`p-2.5 rounded-lg border cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-200/60 transition-colors ${notif.isRead || notif.read ? 'bg-zinc-50 dark:bg-zinc-100 border-zinc-200' : 'bg-white dark:bg-white border-zinc-300 shadow-xs'}`}
                             >

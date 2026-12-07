@@ -1,460 +1,784 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import api from '@/services/api';
 import {
-  ChevronRight, Search, ToggleLeft, ToggleRight, Users,
-  Filter, CheckCircle2, XCircle, Loader2, AlertCircle, UserCheck, UserX,
-  GraduationCap, Briefcase, ShieldAlert
+  Users,
+  Search,
+  ShieldCheck,
+  ToggleLeft,
+  ToggleRight,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  KeyRound,
+  Clock,
+  ShieldAlert,
+  ShieldX,
+  RefreshCw,
+  Check,
+  X,
+  ChevronRight,
+  Lock
 } from 'lucide-react';
+import api from '@/services/api';
+import { useAuth } from '@/hooks/useAuth';
 
-const ROLES = ['All Roles', 'Super Admin', 'Admin', 'Teacher', 'Student', 'Accountant', 'Librarian', 'Security Guard'];
+const AVATAR_COLORS = [
+  'bg-[#084A86]',
+  'bg-emerald-600',
+  'bg-purple-600',
+  'bg-amber-600',
+  'bg-rose-600',
+  'bg-cyan-600'
+];
+
+const getAvatarColor = (name = '') => {
+  const code = name ? name.charCodeAt(0) : 0;
+  return AVATAR_COLORS[code % AVATAR_COLORS.length];
+};
+
+const formatSignupTime = (iso) => {
+  if (!iso) return '—';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('en-PK', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    });
+  } catch (_) {
+    return '—';
+  }
+};
 
 export default function LoginPermissionPage() {
+  const { user: currentUser } = useAuth();
   const [members, setMembers] = useState([]);
+  const [counts, setCounts] = useState({ total: 0, pending: 0, active: 0, inactive: 0, rejected: 0 });
   const [loading, setLoading] = useState(true);
-  const [toggling, setToggling] = useState(null);
-  const [bulkLoading, setBulkLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'staff' | 'student'
+  const [accessError, setAccessError] = useState('');
+  const [activeTab, setActiveTab] = useState('all');
+  const [roleFilter, setRoleFilter] = useState('all');
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('All Roles');
-  const [deptFilter, setDeptFilter] = useState('All Departments');
   const [selected, setSelected] = useState([]);
+  const [processingId, setProcessingId] = useState(null);
+  const [bulkProcessing, setBulkProcessing] = useState(false);
   const [toast, setToast] = useState(null);
+  const [rejectModalTarget, setRejectModalTarget] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState('');
 
-  const showToast = (msg, type = 'success') => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
-  };
+  const showToast = useCallback((type, message) => {
+    setToast({ type, message });
+    setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 4500);
+  }, []);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchMembers = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    setAccessError('');
     try {
-      const [staffRes, studentRes] = await Promise.all([
-        api.get('/staff?limit=500').catch(() => null),
-        api.get('/student?limit=500').catch(() => null)
-      ]);
-
-      const staffList = (Array.isArray(staffRes) ? staffRes : staffRes?.data || staffRes?.staff || []).map(s => {
-        const id = (s._id || s.id || '').toString();
-        const role = s.role || 'Staff';
-        return {
-          _id: id,
-          id,
-          memberType: 'staff',
-          name: s.fullName || s.name || `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Staff Member',
-          email: s.email || '',
-          secondaryId: s.staffNo || s.email || '',
-          role,
-          department: s.department || (role.includes('Admin') ? 'Administration' : 'Academics'),
-          photo: s.avatar || s.staffPhoto || s.photo || null,
-          loginEnabled: s.loginEnabled !== false && s.status !== 'Inactive',
-          status: s.status || (s.loginEnabled === false ? 'Inactive' : 'Active')
-        };
-      });
-
-      const studentData = Array.isArray(studentRes) ? studentRes : studentRes?.data || studentRes?.students || [];
-      const studentList = studentData.map(st => {
-        const id = (st._id || st.id || '').toString();
-        const name = st.fullName || st.studentName || st.name || `${st.firstName || ''} ${st.lastName || ''}`.trim() || 'Student';
-        const admissionNo = st.admissionNo || st.rollNo || '';
-        const rawPhoto = st.studentPhoto || st.photo || st.avatar || null;
-        const photo = rawPhoto ? (rawPhoto.startsWith('data:') ? rawPhoto : `/api/student/${id}/photo`) : null;
-        const className = st.className || st.class || 'Student';
-        const section = st.section ? ` - Sec ${st.section}` : '';
-        const deptOrClass = `${className}${section}`.trim();
-        const isEnabled = st.loginEnabled !== false && st.status !== 'Inactive';
-
-        return {
-          _id: id,
-          id,
-          memberType: 'student',
-          name,
-          email: st.email || (admissionNo ? `${admissionNo.toLowerCase()}@pakroyalcollege.edu.pk` : ''),
-          secondaryId: admissionNo || st.rollNo || '',
-          role: 'Student',
-          department: deptOrClass,
-          photo,
-          loginEnabled: isEnabled,
-          status: st.status || (isEnabled ? 'Active' : 'Inactive')
-        };
-      });
-
-      setMembers([...staffList, ...studentList]);
+      const res = await api.get('/role/login-permission');
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setMembers(list);
+      setCounts(
+        res?.counts || {
+          total: list.length,
+          pending: list.filter((m) => m.approvalStatus === 'pending').length,
+          active: list.filter((m) => m.loginEnabled && m.approvalStatus === 'approved').length,
+          inactive: list.filter((m) => !m.loginEnabled && m.approvalStatus === 'approved').length,
+          rejected: list.filter((m) => m.approvalStatus === 'rejected').length
+        }
+      );
+      return list;
     } catch (err) {
-      console.error('Failed to load login permissions data:', err);
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Failed to load login permissions.';
+      setAccessError(msg);
+      return [];
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let initialTab = null;
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      initialTab = params.get('tab');
+      if (initialTab && ['all', 'pending', 'staff', 'student', 'revoked'].includes(initialTab)) {
+        setActiveTab(initialTab);
+      }
+    }
 
-  // Dynamic Departments & Classes list
-  const departmentsList = useMemo(() => {
-    const set = new Set();
-    members.forEach(m => {
-      if (m.department && m.department.trim()) set.add(m.department.trim());
+    fetchMembers().then((list) => {
+      if (!initialTab && list.some((m) => m.approvalStatus === 'pending')) {
+        setActiveTab('pending');
+      }
     });
-    return ['All Departments', ...Array.from(set).sort()];
+  }, [fetchMembers]);
+
+  const roleOptions = useMemo(() => {
+    const unique = new Set(members.map((m) => m.role).filter(Boolean));
+    return ['all', ...Array.from(unique)];
   }, [members]);
 
-  // Tab counts
-  const staffCount = useMemo(() => members.filter(m => m.memberType === 'staff').length, [members]);
-  const studentCount = useMemo(() => members.filter(m => m.memberType === 'student').length, [members]);
-
   const filtered = useMemo(() => {
-    return members.filter(m => {
-      // Tab filter
-      if (activeTab === 'staff' && m.memberType !== 'staff') return false;
-      if (activeTab === 'student' && m.memberType !== 'student') return false;
+    const q = search.trim().toLowerCase();
+    return members.filter((m) => {
+      if (activeTab === 'pending' && m.approvalStatus !== 'pending') return false;
+      if (activeTab === 'staff' && m.type !== 'staff') return false;
+      if (activeTab === 'student' && m.type !== 'student') return false;
+      if (activeTab === 'revoked' && (m.loginEnabled || m.approvalStatus === 'pending')) return false;
 
-      // Search filter
-      const searchLower = search.toLowerCase().trim();
-      if (searchLower) {
-        const matchName = m.name?.toLowerCase().includes(searchLower);
-        const matchEmail = m.email?.toLowerCase().includes(searchLower);
-        const matchSec = m.secondaryId?.toLowerCase().includes(searchLower);
-        const matchDept = m.department?.toLowerCase().includes(searchLower);
-        if (!matchName && !matchEmail && !matchSec && !matchDept) return false;
+      if (roleFilter !== 'all' && m.role !== roleFilter) return false;
+
+      if (q) {
+        const hay = `${m.name || ''} ${m.email || ''} ${m.phone || ''} ${m.secondaryId || ''} ${m.role || ''} ${m.department || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
-
-      // Role filter
-      if (roleFilter !== 'All Roles' && m.role !== roleFilter) return false;
-
-      // Department/Class filter
-      if (deptFilter !== 'All Departments' && m.department !== deptFilter) return false;
-
       return true;
     });
-  }, [members, activeTab, search, roleFilter, deptFilter]);
+  }, [members, activeTab, roleFilter, search]);
 
-  const toggleLogin = async (member) => {
-    const id = member._id;
-    const current = !!member.loginEnabled;
-    const nextVal = !current;
-    setToggling(id);
+  const toggleSelect = (id) => {
+    setSelected((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
+  const toggleSelectAll = () => {
+    const selectableIds = filtered.filter((m) => !m.isProtected).map((m) => m._id);
+    const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selected.includes(id));
+    setSelected(allSelected ? [] : selectableIds);
+  };
+
+  const handlePermissionAction = async (member, action, reasonText = '') => {
+    if (!member?._id) return;
+    setProcessingId(member._id);
     try {
-      if (member.memberType === 'student') {
-        await api.put(`/student/${id}/login-permission`, { loginEnabled: nextVal });
-      } else {
-        await api.put(`/staff/${id}/login-permission`, { loginEnabled: nextVal });
+      const payload = {
+        id: member._id,
+        action,
+        loginEnabled: action === 'toggle' ? !member.loginEnabled : undefined,
+        rejectionReason: reasonText
+      };
+      const res = await api.put('/role/login-permission', payload);
+      showToast('success', res?.message || 'Permission updated successfully.');
+      await fetchMembers({ silent: true });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('stoofi_notifications_updated'));
       }
-      setMembers(prev => prev.map(m => m._id === id ? {
-        ...m,
-        loginEnabled: nextVal,
-        status: nextVal ? 'Active' : 'Inactive'
-      } : m));
-      showToast(nextVal ? `Login access granted for ${member.name}` : `Login access revoked for ${member.name}`, nextVal ? 'success' : 'error');
+      setSelected((prev) => prev.filter((id) => id !== member._id));
     } catch (err) {
-      console.error('Failed to toggle permission:', err);
-      showToast('Failed to update login permission', 'error');
+      showToast('error', err?.response?.data?.message || 'Could not update permission.');
     } finally {
-      setToggling(null);
+      setProcessingId(null);
+      setRejectModalTarget(null);
+      setRejectionReason('');
     }
   };
 
-  const toggleSelect = (id) => setSelected(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
-  const toggleSelectAll = () => setSelected(prev => prev.length === filtered.length ? [] : filtered.map(m => m._id));
-
-  const bulkAction = async (enable) => {
-    if (!selected.length) { showToast('Select at least one member', 'error'); return; }
-    setBulkLoading(true);
+  const handleBulkAction = async (action) => {
+    if (selected.length === 0) return;
+    setBulkProcessing(true);
     try {
-      const selectedMembers = members.filter(m => selected.includes(m._id));
-      await Promise.allSettled(selectedMembers.map(m => {
-        if (m.memberType === 'student') {
-          return api.put(`/student/${m._id}/login-permission`, { loginEnabled: enable });
-        }
-        return api.put(`/staff/${m._id}/login-permission`, { loginEnabled: enable });
-      }));
-
-      setMembers(prev => prev.map(m => selected.includes(m._id) ? {
-        ...m,
-        loginEnabled: enable,
-        status: enable ? 'Active' : 'Inactive'
-      } : m));
-
-      showToast(`Login ${enable ? 'enabled' : 'disabled'} for ${selected.length} user(s)`);
+      const res = await api.put('/role/login-permission', {
+        ids: selected,
+        action
+      });
+      showToast('success', res?.message || 'Updated selected accounts.');
       setSelected([]);
-    } catch {
-      showToast('Bulk update encountered an error', 'error');
+      await fetchMembers({ silent: true });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('stoofi_notifications_updated'));
+      }
+    } catch (err) {
+      showToast('error', err?.response?.data?.message || 'Bulk update failed.');
     } finally {
-      setBulkLoading(false);
+      setBulkProcessing(false);
     }
   };
 
-  const enabledCount = useMemo(() => members.filter(m => m.loginEnabled).length, [members]);
-  const disabledCount = useMemo(() => members.length - enabledCount, [members, enabledCount]);
+  const toggleLogin = (member) => handlePermissionAction(member, 'toggle');
 
-  const avatarColors = ['bg-[#084A86]', 'bg-emerald-600', 'bg-purple-600', 'bg-amber-600', 'bg-rose-600', 'bg-teal-600'];
-  const getColor = (name) => avatarColors[(name?.charCodeAt(0) || 0) % avatarColors.length] || avatarColors[0];
+  const renderStatusBadge = (m) => {
+    if (m.approvalStatus === 'pending') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60">
+          <Clock className="h-3.5 w-3.5" /> Pending Approval
+        </span>
+      );
+    }
+    if (m.approvalStatus === 'rejected') {
+      return (
+        <span
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60"
+          title={m.rejectionReason || 'Declined by Super Admin'}
+        >
+          <ShieldX className="h-3.5 w-3.5" /> Declined
+        </span>
+      );
+    }
+    if (m.loginEnabled) {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
+          <CheckCircle2 className="h-3.5 w-3.5" /> Active
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-rose-600 dark:text-rose-400 font-semibold">
+        <XCircle className="h-3.5 w-3.5" /> Disabled
+      </span>
+    );
+  };
+
+  const renderRoleBadge = (role) => {
+    const cls =
+      role === 'Super Admin'
+        ? 'bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300'
+        : role === 'Admin'
+        ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+        : role === 'Teacher'
+        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+        : role === 'Student'
+        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+        : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+    return <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${cls}`}>{role}</span>;
+  };
+
+  const renderActionControl = (m) => {
+    if (processingId === m._id) {
+      return <Loader2 className="h-5 w-5 animate-spin text-[#084A86] mx-auto" />;
+    }
+
+    if (m.isProtected) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500">
+          <Lock className="h-3.5 w-3.5" /> Protected
+        </span>
+      );
+    }
+
+    if (m.approvalStatus === 'pending') {
+      return (
+        <div className="flex items-center justify-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => handlePermissionAction(m, 'approve')}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs"
+            title="Approve & Grant Login Access"
+          >
+            <Check className="h-3.5 w-3.5" /> Approve
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRejectModalTarget(m);
+              setRejectionReason('');
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300 text-xs font-semibold transition-colors cursor-pointer"
+            title="Reject Signup Request"
+          >
+            <X className="h-3.5 w-3.5" /> Reject
+          </button>
+        </div>
+      );
+    }
+
+    if (m.approvalStatus === 'rejected') {
+      return (
+        <button
+          type="button"
+          onClick={() => handlePermissionAction(m, 'approve')}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#084A86] hover:bg-[#063a6b] text-white text-xs font-semibold transition-colors cursor-pointer"
+          title="Re-approve & Grant Login Access"
+        >
+          <Check className="h-3.5 w-3.5" /> Grant Access
+        </button>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={() => toggleLogin(m)}
+        className="transition-transform active:scale-90 cursor-pointer"
+        title={m.loginEnabled ? 'Revoke Login Access' : 'Grant Login Access'}
+      >
+        {m.loginEnabled ? (
+          <ToggleRight className="h-8 w-8 text-emerald-600 hover:text-emerald-700 mx-auto" />
+        ) : (
+          <ToggleLeft className="h-8 w-8 text-zinc-400 hover:text-zinc-500 mx-auto" />
+        )}
+      </button>
+    );
+  };
+
+  if (!loading && accessError && members.length === 0) {
+    return (
+      <div className="max-w-2xl mx-auto mt-10 bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-900/50 rounded-2xl p-8 text-center shadow-sm">
+        <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center mx-auto mb-4">
+          <ShieldAlert className="h-7 w-7" />
+        </div>
+        <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
+          Super Admin Access Required
+        </h2>
+        <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-2">
+          {accessError || 'Only the Super Admin can review signup approvals and manage portal login permissions.'}
+        </p>
+        <p className="text-xs text-zinc-400 mt-1">
+          Current role: {currentUser?.role || 'Unknown'}
+        </p>
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-2 mt-6 px-4 py-2 rounded-xl bg-[#084A86] text-white text-xs font-semibold hover:bg-[#063a6b] transition-colors"
+        >
+          Return to Dashboard
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-zinc-950 dark:text-zinc-100 flex items-center gap-2.5">
+            <KeyRound className="h-6 w-6 text-[#084A86]" />
+            Login Permission Access
+          </h1>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+            Review new signup requests and control who can log in to the campus portal
+          </p>
+        </div>
+        <div className="flex items-center justify-between sm:justify-end gap-3">
+          <div className="flex items-center text-xs sm:text-sm text-zinc-400 font-medium">
+            <Link href="/dashboard" className="hover:text-zinc-600 dark:hover:text-zinc-300 transition-colors">
+              Dashboard
+            </Link>
+            <ChevronRight className="w-4 h-4 mx-1" />
+            <Link href="/dashboard/roles" className="hover:text-zinc-600 dark:hover:text-zinc-300 transition-colors">
+              Roles
+            </Link>
+            <ChevronRight className="w-4 h-4 mx-1" />
+            <span className="text-zinc-950 dark:text-zinc-100 font-bold">Login Permission</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchMembers()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Inline Toast */}
       {toast && (
-        <div className={`fixed top-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-lg shadow-xl text-white text-sm font-medium transition-all ${toast.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'}`}>
-          {toast.type === 'error' ? <AlertCircle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
-          {toast.msg}
+        <div
+          className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs font-semibold animate-in fade-in duration-200 ${
+            toast.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-200'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {toast.type === 'error' ? (
+              <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            )}
+            <span>{toast.message}</span>
+          </div>
+          <button type="button" onClick={() => setToast(null)} className="opacity-70 hover:opacity-100 cursor-pointer">
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">Login Permissions</h1>
-          <div className="flex items-center gap-1 text-sm text-zinc-500 mt-1">
-            <Link href="/dashboard" className="hover:text-[#084A86] transition-colors">Dashboard</Link>
-            <ChevronRight className="h-3.5 w-3.5" />
-            <span>Roles</span>
-            <ChevronRight className="h-3.5 w-3.5" />
-            <span className="text-zinc-900 dark:text-zinc-200 font-medium">Login Permission</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {[
-          { label: 'Total Members (Staff & Students)', value: members.length, icon: Users, color: 'text-[#084A86] bg-[#084A86]/10' },
-          { label: 'Login Enabled', value: enabledCount, icon: UserCheck, color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' },
-          { label: 'Login Disabled', value: disabledCount, icon: UserX, color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/30' },
-        ].map(s => (
-          <div key={s.label} className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 flex items-center gap-3 shadow-sm">
-            <div className={`p-2.5 rounded-lg ${s.color}`}>
-              <s.icon className="h-5 w-5" />
+      {/* Pending Signup Approval Alert Banner */}
+      {counts.pending > 0 && (
+        <div className="rounded-2xl border border-amber-300 dark:border-amber-700/70 bg-amber-50/90 dark:bg-amber-950/30 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <Clock className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">{s.value}</p>
-              <p className="text-xs text-zinc-500">{s.label}</p>
+              <h3 className="text-sm font-bold text-amber-950 dark:text-amber-100">
+                {counts.pending} New Signup Request{counts.pending > 1 ? 's' : ''} Pending Super Admin Approval
+              </h3>
+              <p className="text-xs text-amber-800/90 dark:text-amber-200/80 mt-0.5">
+                Newly registered users are blocked from logging in until you approve and grant them login access here.
+              </p>
             </div>
           </div>
-        ))}
+          {activeTab !== 'pending' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('pending')}
+              className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+            >
+              Review Pending ({counts.pending})
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Summary Stat Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">Pending Approvals</p>
+          <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">{counts.pending}</p>
+        </div>
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">Login Active</p>
+          <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">{counts.active}</p>
+        </div>
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">Disabled / Declined</p>
+          <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-1">
+            {counts.inactive + counts.rejected}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">Total Directory</p>
+          <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1">{counts.total}</p>
+        </div>
       </div>
 
-      {/* Member Category Tabs */}
-      <div className="flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800">
-        <button
-          onClick={() => setActiveTab('all')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-all ${
-            activeTab === 'all'
-              ? 'border-[#084A86] text-[#084A86]'
-              : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-          }`}
-        >
-          <Users className="h-4 w-4" />
-          All Members ({members.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('staff')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-all ${
-            activeTab === 'staff'
-              ? 'border-[#084A86] text-[#084A86]'
-              : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-          }`}
-        >
-          <Briefcase className="h-4 w-4" />
-          Staff & Faculty ({staffCount})
-        </button>
-        <button
-          onClick={() => setActiveTab('student')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-all ${
-            activeTab === 'student'
-              ? 'border-[#084A86] text-[#084A86]'
-              : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-          }`}
-        >
-          <GraduationCap className="h-4 w-4" />
-          Students ({studentCount})
-        </button>
-      </div>
-
-      {/* Main Table Container */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-sm overflow-hidden">
-        {/* Filters */}
-        <div className="p-4 border-b border-zinc-100 dark:border-zinc-800 flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search by name, email, roll no, or admission no..."
-              className="w-full pl-9 pr-4 py-2 border border-zinc-200 dark:border-zinc-800 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#084A86] bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100"
-            />
+      {/* Main Card */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-xs overflow-hidden">
+        {/* Tabs & Controls */}
+        <div className="p-4 border-b border-zinc-100 dark:border-zinc-800 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'all', label: `All Users (${counts.total})` },
+              { id: 'pending', label: `Pending Approval (${counts.pending})`, highlight: counts.pending > 0 },
+              { id: 'staff', label: 'Staff & Admin' },
+              { id: 'student', label: 'Students' },
+              { id: 'revoked', label: `Blocked / Declined (${counts.inactive + counts.rejected})` }
+            ].map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setSelected([]);
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    isActive
+                      ? 'bg-[#084A86] text-white shadow-xs'
+                      : tab.highlight
+                      ? 'bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-300'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <Filter className="h-4 w-4 text-zinc-400" />
-            <select
-              value={roleFilter}
-              onChange={e => setRoleFilter(e.target.value)}
-              className="border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-[#084A86] bg-white dark:bg-zinc-950"
-            >
-              {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
-            </select>
-            <select
-              value={deptFilter}
-              onChange={e => setDeptFilter(e.target.value)}
-              className="border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-[#084A86] bg-white dark:bg-zinc-950 max-w-[220px]"
-            >
-              {departmentsList.map(d => <option key={d} value={d}>{d}</option>)}
-            </select>
+
+          <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+            <div className="flex flex-col sm:flex-row gap-2.5 flex-1">
+              <div className="relative flex-1 max-w-md">
+                <Search className="h-4 w-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, email, role, phone, or ID..."
+                  className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-[#084A86]"
+                />
+              </div>
+
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="px-3 py-2 text-xs font-semibold rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-[#084A86]"
+              >
+                {roleOptions.map((r) => (
+                  <option key={r} value={r}>
+                    {r === 'all' ? 'All Roles' : r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selected.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-zinc-500">
+                  {selected.length} selected
+                </span>
+                <button
+                  type="button"
+                  disabled={bulkProcessing}
+                  onClick={() => handleBulkAction('bulk_approve')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Approve / Grant Login
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkProcessing}
+                  onClick={() => handleBulkAction('bulk_disable')}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Revoke Login
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Bulk actions */}
-        {selected.length > 0 && (
-          <div className="px-4 py-2.5 bg-[#084A86]/5 border-b border-[#084A86]/20 flex items-center gap-3">
-            <span className="text-sm font-medium text-[#084A86]">{selected.length} selected</span>
-            <button
-              onClick={() => bulkAction(true)}
-              disabled={bulkLoading}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
-            >
-              {bulkLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserCheck className="h-3 w-3" />}
-              Enable All
-            </button>
-            <button
-              onClick={() => bulkAction(false)}
-              disabled={bulkLoading}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
-            >
-              {bulkLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserX className="h-3 w-3" />}
-              Disable All
-            </button>
-            <button onClick={() => setSelected([])} className="text-xs text-zinc-500 hover:text-zinc-700 ml-auto">Clear selection</button>
+        {/* Loading State */}
+        {loading ? (
+          <div className="p-14 text-center text-zinc-500">
+            <Loader2 className="h-7 w-7 animate-spin text-[#084A86] mx-auto mb-2" />
+            <p className="text-xs font-semibold">Loading login access directory...</p>
           </div>
-        )}
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-zinc-50 dark:bg-zinc-800/50 text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-800">
-              <tr>
-                <th className="px-4 py-3 text-left w-10">
-                  <input
-                    type="checkbox"
-                    checked={selected.length === filtered.length && filtered.length > 0}
-                    onChange={toggleSelectAll}
-                    className="rounded border-zinc-300 text-[#084A86] focus:ring-[#084A86] cursor-pointer"
-                  />
-                </th>
-                <th className="px-4 py-3 text-left font-semibold text-xs uppercase tracking-wide">Member</th>
-                <th className="px-4 py-3 text-left font-semibold text-xs uppercase tracking-wide">Role</th>
-                <th className="px-4 py-3 text-left font-semibold text-xs uppercase tracking-wide">Department / Class</th>
-                <th className="px-4 py-3 text-center font-semibold text-xs uppercase tracking-wide">Status</th>
-                <th className="px-4 py-3 text-center font-semibold text-xs uppercase tracking-wide">Login Access</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-zinc-400">
-                    <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-[#084A86]" />
-                    Loading members & permissions...
-                  </td>
-                </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-zinc-400">
-                    <Users className="h-8 w-8 mx-auto mb-2 text-zinc-300 dark:text-zinc-600" />
-                    No members match the selected criteria
-                  </td>
-                </tr>
-              ) : filtered.map(m => (
-                <tr key={m._id} className={`hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40 transition-colors ${selected.includes(m._id) ? 'bg-blue-50/50 dark:bg-blue-950/20' : ''}`}>
-                  <td className="px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(m._id)}
-                      onChange={() => toggleSelect(m._id)}
-                      className="rounded border-zinc-300 text-[#084A86] focus:ring-[#084A86] cursor-pointer"
-                    />
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full flex-shrink-0 overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 relative">
-                        {m.photo ? (
-                          <img
-                            src={m.photo}
-                            alt={m.name}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                              const fallback = e.currentTarget.parentElement?.querySelector('.avatar-fallback');
-                              if (fallback) fallback.classList.remove('hidden');
-                            }}
-                          />
-                        ) : null}
-                        <div
-                          className={`avatar-fallback ${m.photo ? 'hidden' : 'flex'} w-full h-full ${getColor(m.name)} items-center justify-center text-white text-xs font-bold`}
-                        >
-                          {m.name?.slice(0, 2).toUpperCase() || 'US'}
+        ) : (
+          <>
+            {/* Mobile Card View */}
+            <div className="md:hidden divide-y divide-zinc-100 dark:divide-zinc-800">
+              {filtered.length === 0 ? (
+                <div className="p-10 text-center text-zinc-400">
+                  <Users className="h-8 w-8 mx-auto mb-2 text-zinc-300 dark:text-zinc-600" />
+                  <p className="text-sm">No members match the selected criteria</p>
+                </div>
+              ) : (
+                filtered.map((m) => (
+                  <div key={m._id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-full flex-shrink-0 overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 relative">
+                          {m.photo ? (
+                            <img
+                              src={m.photo}
+                              alt={m.name}
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                                const fallback = e.currentTarget.parentElement?.querySelector('.avatar-fallback');
+                                if (fallback) fallback.classList.remove('hidden');
+                              }}
+                            />
+                          ) : null}
+                          <div
+                            className={`avatar-fallback ${m.photo ? 'hidden' : 'flex'} w-full h-full ${getAvatarColor(m.name)} items-center justify-center text-white text-xs font-bold`}
+                          >
+                            {m.name?.slice(0, 2).toUpperCase() || 'US'}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm truncate">{m.name}</p>
+                          <p className="text-xs text-zinc-500 truncate">{m.email || m.secondaryId || '—'}</p>
                         </div>
                       </div>
-                      <div>
-                        <p className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm leading-tight">{m.name}</p>
-                        <p className="text-xs text-zinc-500 mt-0.5">{m.email || m.secondaryId}</p>
-                      </div>
+                      {renderRoleBadge(m.role)}
                     </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
-                      m.role === 'Super Admin'
-                        ? 'bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300'
-                        : m.role === 'Admin'
-                        ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
-                        : m.role === 'Teacher'
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                        : m.role === 'Student'
-                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
-                        : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
-                    }`}>
-                      {m.role}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400 text-sm">{m.department || '—'}</td>
-                  <td className="px-4 py-3 text-center">
-                    {m.loginEnabled ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Active
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-xs text-rose-600 dark:text-rose-400 font-medium">
-                        <XCircle className="h-3.5 w-3.5" /> Inactive
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    <button
-                      onClick={() => toggleLogin(m)}
-                      disabled={toggling === m._id}
-                      className="transition-transform active:scale-90 disabled:opacity-50"
-                      title={m.loginEnabled ? 'Revoke Login Access' : 'Grant Login Access'}
-                    >
-                      {toggling === m._id ? (
-                        <Loader2 className="h-6 w-6 animate-spin text-zinc-400 mx-auto" />
-                      ) : m.loginEnabled ? (
-                        <ToggleRight className="h-8 w-8 text-emerald-600 hover:text-emerald-700 mx-auto" />
-                      ) : (
-                        <ToggleLeft className="h-8 w-8 text-zinc-400 hover:text-zinc-500 mx-auto" />
-                      )}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+                    <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
+                      <span className="truncate">{m.department || '—'}</span>
+                      <span>Joined {formatSignupTime(m.createdAt)}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                      <div>{renderStatusBadge(m)}</div>
+                      <div>{renderActionControl(m)}</div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-zinc-50/80 dark:bg-zinc-950/60 border-b border-zinc-100 dark:border-zinc-800 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                    <th className="px-4 py-3 w-10">
+                      <input
+                        type="checkbox"
+                        checked={
+                          filtered.filter((m) => !m.isProtected).length > 0 &&
+                          filtered.filter((m) => !m.isProtected).every((m) => selected.includes(m._id))
+                        }
+                        onChange={toggleSelectAll}
+                        className="rounded border-zinc-300 text-[#084A86] focus:ring-[#084A86] cursor-pointer"
+                      />
+                    </th>
+                    <th className="px-4 py-3">Member</th>
+                    <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">Department / Class</th>
+                    <th className="px-4 py-3 text-center">Access Status</th>
+                    <th className="px-4 py-3 text-center">Login Permission</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-12 text-center text-zinc-400">
+                        <Users className="h-8 w-8 mx-auto mb-2 text-zinc-300 dark:text-zinc-600" />
+                        No members match the selected criteria
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((m) => (
+                      <tr
+                        key={m._id}
+                        className={`hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40 transition-colors ${
+                          selected.includes(m._id)
+                            ? 'bg-blue-50/50 dark:bg-blue-950/20'
+                            : m.approvalStatus === 'pending'
+                            ? 'bg-amber-50/30 dark:bg-amber-950/10'
+                            : ''
+                        }`}
+                      >
+                        <td className="px-4 py-3">
+                          <input
+                            type="checkbox"
+                            disabled={m.isProtected}
+                            checked={selected.includes(m._id)}
+                            onChange={() => toggleSelect(m._id)}
+                            className="rounded border-zinc-300 text-[#084A86] focus:ring-[#084A86] cursor-pointer disabled:opacity-40"
+                          />
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full flex-shrink-0 overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 relative">
+                              {m.photo ? (
+                                <img
+                                  src={m.photo}
+                                  alt={m.name}
+                                  className="w-full h-full object-cover"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                    const fallback = e.currentTarget.parentElement?.querySelector('.avatar-fallback');
+                                    if (fallback) fallback.classList.remove('hidden');
+                                  }}
+                                />
+                              ) : null}
+                              <div
+                                className={`avatar-fallback ${m.photo ? 'hidden' : 'flex'} w-full h-full ${getAvatarColor(m.name)} items-center justify-center text-white text-xs font-bold`}
+                              >
+                                {m.name?.slice(0, 2).toUpperCase() || 'US'}
+                              </div>
+                            </div>
+                            <div>
+                              <p className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm leading-tight">
+                                {m.name}
+                              </p>
+                              <p className="text-xs text-zinc-500 mt-0.5">
+                                {m.email || m.secondaryId || '—'}
+                                {m.phone ? ` · ${m.phone}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">{renderRoleBadge(m.role)}</td>
+                        <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400 text-sm">
+                          <div>{m.department || '—'}</div>
+                          <div className="text-[11px] text-zinc-400">
+                            Joined {formatSignupTime(m.createdAt)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-center">{renderStatusBadge(m)}</td>
+                        <td className="px-4 py-3 text-center">{renderActionControl(m)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
 
         <div className="px-4 py-3 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 text-xs text-zinc-500 flex items-center justify-between">
-          <span>Showing {filtered.length} of {members.length} total members</span>
-          <span>Filtered: {activeTab.toUpperCase()}</span>
+          <span>
+            Showing {filtered.length} of {members.length} total accounts
+          </span>
+          <span className="font-semibold">Filter: {activeTab.toUpperCase()}</span>
         </div>
       </div>
+
+      {/* Reject Reason Modal */}
+      {rejectModalTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+                    Decline Signup Request
+                  </h3>
+                  <p className="text-xs text-zinc-500">
+                    {rejectModalTarget.name} ({rejectModalTarget.role})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectModalTarget(null)}
+                className="text-zinc-400 hover:text-zinc-600 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                Reason (optional)
+              </label>
+              <textarea
+                rows={3}
+                value={rejectionReason}
+                onChange={(e) => setRejectionReason(e.target.value)}
+                placeholder="e.g., Unverified email/CNIC details or incorrect role selection"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRejectModalTarget(null)}
+                className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={processingId === rejectModalTarget._id}
+                onClick={() =>
+                  handlePermissionAction(
+                    rejectModalTarget,
+                    'reject',
+                    rejectionReason
+                  )
+                }
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {processingId === rejectModalTarget._id ? 'Declining...' : 'Decline Access'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

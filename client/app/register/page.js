@@ -660,7 +660,12 @@ export default function RegisterPage() {
           useAuth.getState().setSession(userObj, res.token);
         }
 
-        setSuccess(true);
+        const isPendingApproval = Boolean(res?.requiresApproval || res?.data?.status === 'Pending' || !res?.token);
+        setSuccess(
+          isPendingApproval
+            ? (res?.message || 'Registration submitted! Your account is pending Super Admin approval. You can sign in once the Super Admin grants you login access.')
+            : true
+        );
         if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -678,7 +683,7 @@ export default function RegisterPage() {
             } else {
               window.location.href = '/dashboard';
             }
-          } else {
+          } else if (!res?.requiresApproval && res?.data?.status !== 'Pending') {
             router.push('/login');
           }
         }, 1500);
@@ -749,9 +754,32 @@ export default function RegisterPage() {
 
         {/* Success Alert */}
         {success && (
-          <div className="mb-6 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 flex items-start gap-3 text-emerald-800 dark:text-emerald-400 text-xs font-semibold animate-in fade-in duration-200">
-            <CheckCircle size={18} className="shrink-0 mt-0.5 text-emerald-600" />
-            <span>Registration successful! Redirecting to login page...</span>
+          <div className={`mb-6 p-4 rounded-xl border flex items-start gap-3 text-xs font-semibold animate-in fade-in duration-200 ${
+            typeof success === 'string'
+              ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200'
+              : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-400'
+          }`}>
+            {typeof success === 'string' ? (
+              <ShieldAlert size={18} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            ) : (
+              <CheckCircle size={18} className="shrink-0 mt-0.5 text-emerald-600" />
+            )}
+            <div className="space-y-2 flex-1">
+              <p className="leading-relaxed">
+                {typeof success === 'string' ? success : 'Registration successful! Redirecting to login page...'}
+              </p>
+              {typeof success === 'string' && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => router.push('/login')}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    Go to Sign In
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
