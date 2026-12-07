@@ -291,26 +291,61 @@ export default function IdCardPage() {
   const [studentClassFilter, setStudentClassFilter] = useState('All');
   const [studentSectionFilter, setStudentSectionFilter] = useState('All');
 
-  // Dynamic Live Academic Classes & Sections from Database
+  // Dynamic Live Academic Programs, Classes & Sections from Database
+  const [programsList, setProgramsList] = useState(DEFAULT_COLLEGE_CLASSES);
+  const [programDurationMap, setProgramDurationMap] = useState({});
   const [classesList, setClassesList] = useState(DEFAULT_COLLEGE_CLASSES);
   const [sectionsList, setSectionsList] = useState(DEFAULT_COLLEGE_SECTIONS);
 
-  // Fetch dynamic classes & sections live from database
+  // Fetch dynamic programs, classes & sections live from database
   useEffect(() => {
     const fetchAcademicData = async () => {
       try {
-        const [cRes, sRes] = await Promise.all([
+        const [pRes, oRes, cRes, sRes] = await Promise.all([
+          api.get('/academic-program/program').catch(() => null),
+          api.get('/academic-program/offering').catch(() => null),
           api.get('/class').catch(() => null),
           api.get('/section').catch(() => null)
         ]);
 
+        const collectedPrograms = [];
+        const durationLookup = {};
+
+        if (pRes?.success && Array.isArray(pRes.data)) {
+          pRes.data.forEach(p => {
+            if (p?.status === 'Inactive') return;
+            const name = String(p?.name || '').trim();
+            if (!name || isSchoolClass(name)) return;
+            collectedPrograms.push(name);
+            const dur = normalizeProgramDuration(p?.defaultDuration || '');
+            if (dur) durationLookup[name] = dur;
+          });
+        }
+
+        if (oRes?.success && Array.isArray(oRes.data)) {
+          oRes.data.forEach(o => {
+            const name = String(o?.programName || o?.programId?.name || '').trim();
+            if (!name || isSchoolClass(name)) return;
+            collectedPrograms.push(name);
+            const dur = normalizeProgramDuration(o?.duration || o?.programId?.defaultDuration || '');
+            if (dur && !durationLookup[name]) durationLookup[name] = dur;
+          });
+        }
+
+        let classNames = [];
         if (cRes?.success && Array.isArray(cRes.data) && cRes.data.length > 0) {
           const raw = cRes.data.map(c => (typeof c === 'string' ? c : c?.name || c?.className || '')).filter(Boolean);
-          const filtered = raw.filter(n => !isSchoolClass(n));
-          if (filtered.length > 0) {
-            setClassesList(sortClassesAcademic(filtered));
-          }
+          classNames = raw.filter(n => !isSchoolClass(n));
         }
+
+        const uniquePrograms = Array.from(new Set(collectedPrograms));
+        const finalPrograms = uniquePrograms.length > 0
+          ? uniquePrograms
+          : sortClassesAcademic(classNames.length > 0 ? classNames : DEFAULT_COLLEGE_CLASSES);
+
+        setProgramsList(finalPrograms);
+        setProgramDurationMap(durationLookup);
+        setClassesList(Array.from(new Set([...finalPrograms, ...sortClassesAcademic(classNames)])));
 
         if (sRes?.success && Array.isArray(sRes.data) && sRes.data.length > 0) {
           const raw = sRes.data
@@ -322,11 +357,35 @@ export default function IdCardPage() {
           }
         }
       } catch (err) {
-        console.error('Failed to load dynamic academic classes/sections:', err);
+        console.error('Failed to load dynamic academic programs/classes/sections:', err);
       }
     };
     fetchAcademicData();
   }, []);
+
+  const getProgramOptions = (currentValue) => {
+    const base = programsList.length > 0 ? programsList : DEFAULT_COLLEGE_CLASSES;
+    const trimmed = String(currentValue || '').trim();
+    if (trimmed && !base.some(p => p.toLowerCase() === trimmed.toLowerCase())) {
+      return [trimmed, ...base];
+    }
+    return base;
+  };
+
+  const applyProgramSelection = (setFormFn, selectedProgram) => {
+    const matchedDuration = programDurationMap[selectedProgram] || '';
+    setFormFn(prev => {
+      const updated = {
+        ...prev,
+        className: selectedProgram,
+        programName: selectedProgram
+      };
+      if (matchedDuration) {
+        return syncStudentSessionState(updated, 'programDuration', matchedDuration);
+      }
+      return updated;
+    });
+  };
 
   // Templates State
   const [cards, setCards] = useState(FALLBACK_TEMPLATES);
@@ -358,8 +417,9 @@ export default function IdCardPage() {
     programDuration: '',
     sessionStartDate: '',
     sessionEndDate: '',
-    className: 'FSC OTT',
-    section: 'A',
+    className: 'F.Sc Operation Theater Technology (OTT)',
+    programName: 'F.Sc Operation Theater Technology (OTT)',
+    section: '',
     rollNo: '',
     admissionNo: '',
     fatherName: '',
@@ -383,8 +443,9 @@ export default function IdCardPage() {
     programDuration: '',
     sessionStartDate: '',
     sessionEndDate: '',
-    className: 'FSC OTT',
-    section: 'A',
+    className: 'F.Sc Operation Theater Technology (OTT)',
+    programName: 'F.Sc Operation Theater Technology (OTT)',
+    section: '',
     rollNo: '',
     admissionNo: '',
     fatherName: '',
@@ -613,25 +674,31 @@ export default function IdCardPage() {
     const nextRoll = 100 + studentsList.length + 1;
     const currentYear = new Date().getFullYear();
     const nextAdm = `ADM-${currentYear}-${String(100 + studentsList.length + 1).padStart(3, '0')}`;
-    setStudentForm({
+    const defaultProgram = programsList[0] || 'F.Sc Operation Theater Technology (OTT)';
+    const defaultDur = programDurationMap[defaultProgram] || '';
+    const baseForm = {
       firstName: '',
       lastName: '',
       academicYear: String(currentYear),
       sessionName: `${currentYear} - ${currentYear + 1}`,
-      className: 'FSC OTT',
-      section: 'Section A',
+      className: defaultProgram,
+      programName: defaultProgram,
+      section: '',
       rollNo: String(nextRoll),
       admissionNo: nextAdm,
       fatherName: '',
       phone: '',
       gender: 'Male',
       dob: '2008-05-14',
-      programDuration: '',
+      programDuration: defaultDur,
       sessionStartDate: '',
       sessionEndDate: '',
       studentPhoto: '',
       cardTemplate: 'classic-navy'
-    });
+    };
+    setStudentForm(
+      defaultDur ? syncStudentSessionState(baseForm, 'programDuration', defaultDur) : baseForm
+    );
     setShowCreateStudentModal(true);
   };
 
@@ -683,8 +750,9 @@ export default function IdCardPage() {
         programDuration: studentForm.programDuration || '',
         sessionStartDate: studentForm.sessionStartDate || '',
         sessionEndDate: studentForm.sessionEndDate || '',
-        className: studentForm.className || 'FSC OTT',
-        section: studentForm.section || 'Section A',
+        className: studentForm.className || programsList[0] || 'F.Sc Operation Theater Technology (OTT)',
+        programName: studentForm.programName || studentForm.className || '',
+        section: '',
         gender: studentForm.gender || 'Male',
         dob: studentForm.dob || '2008-05-14',
         admissionNo: studentForm.admissionNo || `ADM-${currentYear}-${Date.now()}`
@@ -742,8 +810,9 @@ export default function IdCardPage() {
       programDuration: info.duration || normalizeProgramDuration(student.programDuration || student.duration || '') || '',
       sessionStartDate: info.startRaw ? String(extractYearNumber(info.startRaw) || '') : String(resolvedYear),
       sessionEndDate: info.endRaw ? String(extractYearNumber(info.endRaw) || '') : (info.yearsText.match(/(\d{4})\s*$/)?.[1] || ''),
-      className: student.className || 'FSC OTT',
-      section: student.section || 'Section A',
+      className: student.programName || student.className || programsList[0] || 'F.Sc Operation Theater Technology (OTT)',
+      programName: student.programName || student.className || '',
+      section: '',
       rollNo: String(student.rollNo || ''),
       admissionNo: String(student.admissionNo || ''),
       fatherName: student.fatherName || '',
@@ -805,8 +874,9 @@ export default function IdCardPage() {
         programDuration: editStudentForm.programDuration || '',
         sessionStartDate: editStudentForm.sessionStartDate || '',
         sessionEndDate: editStudentForm.sessionEndDate || '',
-        className: editStudentForm.className || 'FSC OTT',
-        section: editStudentForm.section || 'Section A',
+        className: editStudentForm.className || programsList[0] || 'F.Sc Operation Theater Technology (OTT)',
+        programName: editStudentForm.programName || editStudentForm.className || '',
+        section: '',
         gender: editStudentForm.gender || 'Male',
         dob: editStudentForm.dob || '2008-05-14',
         admissionNo: editStudentForm.admissionNo || `ADM-${currentYear}-${Date.now()}`
@@ -974,7 +1044,10 @@ export default function IdCardPage() {
       const q = studentSearch.trim().toLowerCase();
 
       const matchesSearch = !q || fullName.includes(q) || adm.includes(q) || roll.includes(q);
-      const matchesClass = studentClassFilter === 'All' || st.className === studentClassFilter;
+      const matchesClass =
+        studentClassFilter === 'All' ||
+        st.className === studentClassFilter ||
+        st.programName === studentClassFilter;
       const matchesSection = studentSectionFilter === 'All' || st.section === studentSectionFilter;
 
       return matchesSearch && matchesClass && matchesSection;
@@ -1016,8 +1089,8 @@ export default function IdCardPage() {
     const fullName = `${rec.firstName || 'Student'} ${rec.lastName || 'Name'}`.trim();
     const admNo = rec.admissionNo || 'ADM-2026-001';
     const rollNo = formatStudentRollNo(rec.rollNo || rec.admissionNo);
-    const className = rec.className || 'FSC OTT';
-    const section = rec.section || 'Section A';
+    const className = rec.programName || rec.className || 'FSC OTT';
+    const section = rec.section !== undefined ? String(rec.section).replace(/^Section\s*/i, '').trim() : '';
     const phone = rec.phone || '+92 300 1234567';
     const fatherName = rec.fatherName || '';
     const dob = rec.dob || '14/05/2008';
@@ -1140,9 +1213,9 @@ export default function IdCardPage() {
               </div>
             )}
             {showClass && (
-              <div className="flex justify-between items-center">
-                <span className="text-zinc-400 font-semibold">Class & Sec:</span>
-                <strong className="text-[#084A86] font-bold">{className} {showSection ? `(${section})` : ''}</strong>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-zinc-400 font-semibold">{section ? 'Program & Sec:' : 'Program:'}</span>
+                <strong className="text-[#084A86] font-bold text-right truncate">{className} {showSection && section ? `(${section})` : ''}</strong>
               </div>
             )}
             {showRollNo && (
@@ -1380,8 +1453,10 @@ export default function IdCardPage() {
                 onChange={e => setStudentClassFilter(e.target.value)}
                 className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 font-medium cursor-pointer shadow-2xs"
               >
-                <option value="All">All Classes</option>
-                {classesList.map(c => <option key={c} value={c}>{c}</option>)}
+                <option value="All">All Programs</option>
+                {Array.from(new Set([...classesList, ...studentsList.map(s => s.className).filter(Boolean)])).map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
               </select>
 
               <select
@@ -1420,7 +1495,7 @@ export default function IdCardPage() {
                     <th className="px-4 py-3 font-semibold">Photo</th>
                     <th className="px-4 py-3 font-semibold">Student Name</th>
                     <th className="px-4 py-3 font-semibold">Admission / Roll No</th>
-                    <th className="px-4 py-3 font-semibold">Class & Section</th>
+                    <th className="px-4 py-3 font-semibold">Program</th>
                     <th className="px-4 py-3 font-semibold">DOB</th>
                     <th className="px-4 py-3 font-semibold">Guardian / Phone</th>
                     <th className="px-4 py-3 font-semibold w-40 text-right">Actions</th>
@@ -1449,8 +1524,10 @@ export default function IdCardPage() {
                         <span className="block text-[10px] text-zinc-400 font-mono">Roll: {st.rollNo || '-'}</span>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="font-bold text-zinc-800">{st.className}</span>
-                        <span className="block text-[10px] text-zinc-500 font-medium">{st.section}</span>
+                        <span className="font-bold text-zinc-800">{st.programName || st.className}</span>
+                        {st.section ? (
+                          <span className="block text-[10px] text-zinc-500 font-medium">{st.section}</span>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3 font-medium text-zinc-600">{formatDateDMY(st.dob)}</td>
                       <td className="px-4 py-3">
@@ -1663,7 +1740,7 @@ export default function IdCardPage() {
                 <div className="w-3 h-3 rounded-full bg-emerald-600" />
                 <div>
                   <h2 className="text-base font-bold text-zinc-950">Create & Issue Student ID Card</h2>
-                  <p className="text-[11px] text-zinc-500">Upload profile photo, enter student info, and choose card template</p>
+                  <p className="text-[11px] text-zinc-500">Upload profile photo, enter student info, select program, and choose card template</p>
                 </div>
               </div>
               <Button 
@@ -1756,25 +1833,16 @@ export default function IdCardPage() {
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-800">Class</Label>
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label className="text-xs font-bold text-zinc-800">Program</Label>
                     <select
                       value={studentForm.className}
-                      onChange={e => setStudentForm({ ...studentForm, className: e.target.value })}
+                      onChange={e => applyProgramSelection(setStudentForm, e.target.value)}
                       className="flex h-9 w-full rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-semibold text-zinc-950"
                     >
-                      {classesList.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-800">Section</Label>
-                    <select
-                      value={studentForm.section}
-                      onChange={e => setStudentForm({ ...studentForm, section: e.target.value })}
-                      className="flex h-9 w-full rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-semibold text-zinc-950"
-                    >
-                      {sectionsList.map(s => <option key={s} value={s}>{s}</option>)}
+                      {getProgramOptions(studentForm.className).map(p => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -1955,7 +2023,7 @@ export default function IdCardPage() {
                 <div className="w-3 h-3 rounded-full bg-sky-600" />
                 <div>
                   <h2 className="text-base font-bold text-zinc-950">Edit Student ID Card Details</h2>
-                  <p className="text-[11px] text-zinc-500">Update photo, credentials, class, roll number, and card styling</p>
+                  <p className="text-[11px] text-zinc-500">Update photo, credentials, program, roll number, and card styling</p>
                 </div>
               </div>
               <Button 
@@ -2051,25 +2119,16 @@ export default function IdCardPage() {
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-800">Class</Label>
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label className="text-xs font-bold text-zinc-800">Program</Label>
                     <select
                       value={editStudentForm.className}
-                      onChange={e => setEditStudentForm({ ...editStudentForm, className: e.target.value })}
+                      onChange={e => applyProgramSelection(setEditStudentForm, e.target.value)}
                       className="flex h-9 w-full rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-semibold text-zinc-950"
                     >
-                      {classesList.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs font-bold text-zinc-800">Section</Label>
-                    <select
-                      value={editStudentForm.section}
-                      onChange={e => setEditStudentForm({ ...editStudentForm, section: e.target.value })}
-                      className="flex h-9 w-full rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-semibold text-zinc-950"
-                    >
-                      {sectionsList.map(s => <option key={s} value={s}>{s}</option>)}
+                      {getProgramOptions(editStudentForm.className).map(p => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
                     </select>
                   </div>
 

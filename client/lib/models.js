@@ -244,6 +244,7 @@ const studentSchema = new mongoose.Schema({
   sessionStartDate: { type: String, default: '' },
   sessionEndDate: { type: String, default: '' },
   programDuration: { type: String, default: '', trim: true },
+  programName: { type: String, default: '' },
   className: { type: String, default: 'FSC OTT' },
   section: { type: String, default: 'A' },
   classId: { type: mongoose.Schema.Types.ObjectId, ref: 'Class' },

@@ -173,8 +173,8 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
   const role = rec.role || (rec.admissionNo ? 'Student' : 'Staff');
   const admNo = rec.admissionNo || rec.staffNo || 'ADM-2026-001';
   const rollNo = rec.rollNo || 'FSCNurs010';
-  const className = rec.className || 'FSC NURSING';
-  const section = rec.section || 'A';
+  const className = rec.programName || rec.className || 'FSC NURSING';
+  const section = rec.section !== undefined ? String(rec.section).replace(/^Section\s*/i, '').trim() : 'A';
   const fatherName = rec.fatherName || 'Syed Ali Shah';
   const dob = formatDateDMY(rec.dob || '2010-03-01');
   const phone = rec.phone || rec.mobile || rec.guardianPhone || schoolPhone;
@@ -337,7 +337,7 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     if (role === 'Student') {
       const sessionInfo = getSessionRangeInfo(rec);
       addRow('ID No:', admNo);
-      addRow('Class & Sec:', `${className} (${section})`, [primaryR, primaryG, primaryB]);
+      addRow(section ? 'Program & Sec:' : 'Program:', section ? `${className} (${section})` : className, [primaryR, primaryG, primaryB]);
       addRow('Roll Number:', rollNo);
       addRow('DOB:', dob);
       addRow('Session:', sessionInfo.yearsText);
@@ -383,7 +383,7 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     const textDarkR = 50, textDarkG = 79, textDarkB = 145; // #324F91 Navy Text
 
     const formattedRoll = formatStudentRollNo(rollNo);
-    const displayClass = `${className} ${section ? `(${String(section).replace(/^Section\s*/i, '')})` : ''}`.trim();
+    const displayClass = section ? `${className} (${section})` : className;
     const sessionInfo = getSessionRangeInfo(rec);
     const sessionYear = sessionInfo.yearsText;
 
@@ -536,16 +536,16 @@ async function renderSingleCardPDF(doc, rec, schoolSetting, isHorizontal, design
     doc.setTextColor(15, 23, 42);
     doc.text(String(fatherName || '—').slice(0, 26), rightX, 29.0);
 
-    // Class / Programme Block
+    // Program Block
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(3.8);
     doc.setTextColor(slateR, slateG, slateB);
-    doc.text('CLASS / PROGRAMME', rightX, 33.0);
+    doc.text('PROGRAM', rightX, 33.0);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.8);
+    doc.setFontSize(displayClass.length > 26 ? 5.0 : 5.8);
     doc.setTextColor(navyR, navyG, navyB);
-    doc.text(displayClass.slice(0, 26), rightX, 36.4);
+    doc.text(displayClass.slice(0, 42), rightX, 36.4);
 
     // Roll No & Session Info Box
     const boxX = rightX;

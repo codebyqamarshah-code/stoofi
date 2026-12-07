@@ -221,7 +221,7 @@ export async function GET(req) {
     let studentQuery = Student.find({ _id: { $in: pageIds } });
     if (isCompact) {
       studentQuery = studentQuery.select(
-        '_id admissionNo rollNo studentName name fullName firstName lastName className section fatherName status phone gender dob type academicYear sessionName sessionStartDate sessionEndDate programDuration monthlyFee admissionFee feeAdmission feeTuition feeTransport feeSecurity feeExam feeLab feeDiscountPercent feeDiscountAmount feeGross netPayable feeNetPayable feeCriteria feePeriodCount totalProgramFee totalSemesters semesterFee feePlan studentPhoto photo'
+        '_id admissionNo rollNo studentName name fullName firstName lastName className programName section fatherName status phone gender dob type academicYear sessionName sessionStartDate sessionEndDate programDuration monthlyFee admissionFee feeAdmission feeTuition feeTransport feeSecurity feeExam feeLab feeDiscountPercent feeDiscountAmount feeGross netPayable feeNetPayable feeCriteria feePeriodCount totalProgramFee totalSemesters semesterFee feePlan studentPhoto photo'
       );
     } else {
       // Exclude heavy multi-megabyte document uploads and extraneous family photos from list views
@@ -438,7 +438,7 @@ export async function POST(req) {
         return `${yrNum} - ${yrNum + span}`;
       })(),
       className: dataObj.className || 'FSC OTT',
-      section: dataObj.section || 'A',
+      section: dataObj.section !== undefined ? String(dataObj.section).trim() : 'A',
       admissionDate: dataObj.admissionDate || '',
       joiningDate: dataObj.joiningDate || '',
       type: dataObj.type || dataObj.admissionType || 'Regular',

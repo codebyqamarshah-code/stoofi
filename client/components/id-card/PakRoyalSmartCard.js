@@ -65,7 +65,9 @@ export function PakRoyalCardFront({ rec, schoolSetting = null, className = '', i
   const photoUrl = getPhotoUrl(photo);
   const initial = (fullName.charAt(0) || 'S').toUpperCase();
   const rollNo = formatStudentRollNo(rec.rollNo || rec.admissionNo || 'PRC0021');
-  const classDisplay = `${rec.className || 'FSC OTT'} ${rec.section ? `(${String(rec.section).replace(/^Section\s*/i, '')})` : ''}`.trim();
+  const programLabel = rec.programName || rec.className || 'FSC OTT';
+  const cleanedSection = rec.section ? String(rec.section).replace(/^Section\s*/i, '').trim() : '';
+  const classDisplay = cleanedSection ? `${programLabel} (${cleanedSection})` : programLabel;
   const sessionInfo = getSessionRangeInfo(rec);
   const sessionText = sessionInfo.yearsText;
 
@@ -186,9 +188,9 @@ export function PakRoyalCardFront({ rec, schoolSetting = null, className = '', i
 
               <div>
                 <span className="text-[8px] font-bold text-slate-600 uppercase tracking-wider block">
-                  CLASS / PROGRAMME
+                  PROGRAM
                 </span>
-                <span className="text-[12.5px] font-black text-[#324F91] truncate block">
+                <span className="text-[12px] font-black text-[#324F91] leading-tight truncate block">
                   {classDisplay}
                 </span>
               </div>
