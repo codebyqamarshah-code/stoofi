@@ -1118,16 +1118,47 @@ exports.createAdmission = async (req, res) => {
       externalRegistrationStatus: 'Not Submitted',
       financeStatus: netPayable === 0 ? 'Clear' : 'Partially Paid',
       academicStage: offering.stageType === 'Part' ? 'Part I' : 'Semester 1',
-      admissionType: body.admissionType || 'Regular',
+      admissionType: body.admissionType === 'Transfer'
+        ? 'Transfer / Migration'
+        : (['Regular', 'Private', 'Transfer', 'Transfer / Migration', 'Self-Finance', 'Readmission', 'Scholarship'].includes(body.admissionType) ? body.admissionType : 'Regular'),
 
       // Previous Qualifications
-      previousQualifications: Array.isArray(body.previousQualifications) ? body.previousQualifications : [],
+      previousQualifications: (Array.isArray(body.previousQualifications || body.qualifications) ? (body.previousQualifications || body.qualifications) : [])
+        .filter(Boolean)
+        .map(q => ({
+          qualification: String(q?.qualification || ''),
+          institute: String(q?.institute || q?.institution || ''),
+          awardingBody: String(q?.awardingBody || ''),
+          passingYear: String(q?.passingYear || q?.completionYear || ''),
+          rollNo: String(q?.rollNo || q?.rollNumber || ''),
+          totalMarks: parseFloat(String(q?.totalMarks ?? 0).replace(/[^0-9.-]/g, '')) || 0,
+          obtainedMarks: parseFloat(String(q?.obtainedMarks ?? 0).replace(/[^0-9.-]/g, '')) || 0,
+          percentage: parseFloat(String(q?.percentage ?? 0).replace(/[^0-9.-]/g, '')) || 0,
+          grade: String(q?.grade || ''),
+          resultStatus: ['Passed', 'Result Awaiting', 'Compartment'].includes(q?.resultStatus) ? q.resultStatus : 'Passed',
+          documentUrl: String(q?.documentUrl || '')
+        })),
 
       // Dynamic Fields
-      dynamicFields: body.dynamicFields || {},
+      dynamicFields: body.dynamicFields || body.programSpecificData || {},
+      programSpecificData: body.programSpecificData || {},
 
       // Document Checklist
-      documents: Array.isArray(body.documents) ? body.documents : [],
+      documents: (Array.isArray(body.documents) ? body.documents : []).filter(Boolean).map((d, idx) => {
+        const name = String(d?.name || d?.docType || `Document ${idx + 1}`).trim();
+        const key = String(d?.key || name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `doc_${idx + 1}`);
+        const rawStatus = String(d?.status || '').trim();
+        const status = ['Pending', 'Submitted', 'Verified', 'Exempted', 'Rejected'].includes(rawStatus)
+          ? rawStatus
+          : (d?.verified ? 'Verified' : 'Pending');
+        return {
+          name,
+          key,
+          fileUrl: String(d?.fileUrl || d?.documentUrl || d?.preview || ''),
+          requirementType: ['Required', 'Optional', 'Not Applicable'].includes(d?.requirementType) ? d.requirementType : 'Required',
+          status
+        };
+      }),
 
       // Fee Structure Snapshot
       feeStructureSnapshot: {

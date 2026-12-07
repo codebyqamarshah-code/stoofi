@@ -14,7 +14,11 @@ import {
   splitStudentName,
   normalizeProgramDuration,
   extractYearNumber,
-  deriveSessionRangeLabel
+  deriveSessionRangeLabel,
+  normalizeEnrollmentDocuments,
+  normalizeEnrollmentQualifications,
+  normalizeEnrollmentAdmissionType,
+  normalizeEnrollmentShift
 } from '@/lib/academicUtils';
 import { 
   extractYear, 
@@ -106,7 +110,7 @@ export async function POST(req) {
     }
 
     const sectionName = body.sectionName || body.section || (batch?.sections?.[0]) || 'A';
-    const shift = body.shift || batch?.shift || 'Morning';
+    const shift = normalizeEnrollmentShift(body.shift || batch?.shift || 'Morning');
 
     let student = null;
     let isExistingStudent = false;
@@ -119,6 +123,18 @@ export async function POST(req) {
     if (!student && body.cnic && body.cnic.trim()) {
       student = await Student.findOne({ cnic: body.cnic.trim() });
       if (student) isExistingStudent = true;
+    }
+
+    // Recover cleanly if a student with the same admissionNo exists without an active enrollment (e.g. retry after an interrupted save)
+    if (!student && body.admissionNo && String(body.admissionNo).trim()) {
+      const existingByAdm = await Student.findOne({ admissionNo: String(body.admissionNo).trim() });
+      if (existingByAdm) {
+        const hasAnyEnrollment = await StudentEnrollment.findOne({ studentId: existingByAdm._id }).lean();
+        if (!hasAnyEnrollment) {
+          student = existingByAdm;
+          isExistingStudent = true;
+        }
+      }
     }
 
     if (student) {
@@ -142,6 +158,15 @@ export async function POST(req) {
     if (!officialAdmissionNo) {
       const admGen = await generateAdmissionNumber(admissionYear);
       officialAdmissionNo = admGen.admissionNumber;
+    } else {
+      const [conflictStudent, conflictEnrollment] = await Promise.all([
+        isExistingStudent ? Promise.resolve(null) : Student.findOne({ admissionNo: officialAdmissionNo }).lean(),
+        StudentEnrollment.findOne({ admissionNumber: officialAdmissionNo }).lean()
+      ]);
+      if (conflictStudent || conflictEnrollment) {
+        const admGen = await generateAdmissionNumber(admissionYear);
+        officialAdmissionNo = admGen.admissionNumber;
+      }
     }
 
     let officialRollNo = body.rollNo && String(body.rollNo).trim();
@@ -323,69 +348,82 @@ export async function POST(req) {
       }
     } catch (_) {}
 
-    const enrollment = await StudentEnrollment.create({
-      studentId: student._id,
-      studentCode: student.studentCode,
-      studentName: `${student.firstName} ${student.lastName || ''}`.trim(),
-      offeringId: offering._id,
-      programId: offering.programId,
-      categoryId: offering.categoryId,
-      campusId: offering.campusId,
-      affiliationId: offering.affiliationId,
-      sessionId: offering.sessionId,
-      batchId: batch?._id,
-      programName: offering.programName,
-      programCode: offering.programCode,
-      categoryName: offering.categoryName,
-      campusName: offering.campusName,
-      affiliationName: offering.affiliationName,
-      sessionName: resolvedSessionName,
-      sessionStartDate: resolvedSessionStart,
-      sessionEndDate: resolvedSessionEnd,
-      duration: resolvedDuration,
-      batchName: batch?.name || 'Main Batch',
-      sectionName,
-      shift,
-      admissionYear,
-      admissionDate,
-      admissionNumber: officialAdmissionNo,
-      rollNumber: officialRollNo,
-      applicationStatus: 'Accepted',
-      enrollmentStatus: 'Active',
-      externalRegistrationStatus: 'Not Submitted',
-      financeStatus: netPayable === 0 ? 'Clear' : 'Partially Paid',
-      academicStage: offering.stageType === 'Part' ? 'Part I' : 'Semester 1',
-      admissionType: body.admissionType || 'Regular',
+    const normalizedQualifications = normalizeEnrollmentQualifications(body.previousQualifications || body.qualifications);
+    const normalizedDocuments = normalizeEnrollmentDocuments(body.documents);
+    const normalizedAdmissionType = normalizeEnrollmentAdmissionType(body.admissionType);
 
-      previousQualifications: Array.isArray(body.previousQualifications) ? body.previousQualifications : [],
-      dynamicFields: body.dynamicFields || {},
-      documents: Array.isArray(body.documents) ? body.documents : [],
+    let enrollment;
+    try {
+      enrollment = await StudentEnrollment.create({
+        studentId: student._id,
+        studentCode: student.studentCode,
+        studentName: `${student.firstName} ${student.lastName || ''}`.trim(),
+        offeringId: offering._id,
+        programId: offering.programId,
+        categoryId: offering.categoryId,
+        campusId: offering.campusId,
+        affiliationId: offering.affiliationId,
+        sessionId: offering.sessionId,
+        batchId: batch?._id,
+        programName: offering.programName,
+        programCode: offering.programCode,
+        categoryName: offering.categoryName,
+        campusName: offering.campusName,
+        affiliationName: offering.affiliationName,
+        sessionName: resolvedSessionName,
+        sessionStartDate: resolvedSessionStart,
+        sessionEndDate: resolvedSessionEnd,
+        duration: resolvedDuration,
+        batchName: batch?.name || 'Main Batch',
+        sectionName,
+        shift,
+        admissionYear,
+        admissionDate,
+        admissionNumber: officialAdmissionNo,
+        rollNumber: officialRollNo,
+        applicationStatus: 'Accepted',
+        enrollmentStatus: 'Active',
+        externalRegistrationStatus: 'Not Submitted',
+        financeStatus: netPayable === 0 ? 'Clear' : 'Partially Paid',
+        academicStage: offering.stageType === 'Part' ? 'Part I' : 'Semester 1',
+        admissionType: normalizedAdmissionType,
 
-      feeStructureSnapshot: {
-        admissionFee,
-        tuitionFee,
-        registrationFee: 0,
-        labFee,
-        examFee,
-        libraryFee: 0,
-        totalFee,
-        concessionAmount,
-        concessionReason: body.concessionReason || incomingFee.invoiceNotes || '',
-        concessionApprovedBy: 'Administrator',
-        netPayable,
-        challanGenerated: true,
-        challanNumber: `CHL-${admissionYear}-${String(officialAdmissionNo).replace(/\D/g, '')}`
-      },
+        previousQualifications: normalizedQualifications,
+        dynamicFields: body.dynamicFields || body.programSpecificData || {},
+        programSpecificData: body.programSpecificData || {},
+        documents: normalizedDocuments,
 
-      history: [{
-        action: 'Admission Approved & Enrolled',
-        fromStatus: 'Draft',
-        toStatus: 'Active',
-        actor: 'Administrator',
-        timestamp: new Date(),
-        reason: 'Online Admission Form Submission'
-      }]
-    });
+        feeStructureSnapshot: {
+          admissionFee,
+          tuitionFee,
+          registrationFee: 0,
+          labFee,
+          examFee,
+          libraryFee: 0,
+          totalFee,
+          concessionAmount,
+          concessionReason: body.concessionReason || incomingFee.invoiceNotes || '',
+          concessionApprovedBy: 'Administrator',
+          netPayable,
+          challanGenerated: true,
+          challanNumber: `CHL-${admissionYear}-${String(officialAdmissionNo).replace(/\D/g, '')}`
+        },
+
+        history: [{
+          action: 'Admission Approved & Enrolled',
+          fromStatus: 'Draft',
+          toStatus: 'Active',
+          actor: 'Administrator',
+          timestamp: new Date(),
+          reason: 'Online Admission Form Submission'
+        }]
+      });
+    } catch (enrErr) {
+      if (!isExistingStudent && student?._id) {
+        await Student.findByIdAndDelete(student._id).catch(() => {});
+      }
+      throw enrErr;
+    }
 
     await ProgramOffering.findByIdAndUpdate(offering._id, { $inc: { enrolledCount: 1 } });
     if (batch?._id) {

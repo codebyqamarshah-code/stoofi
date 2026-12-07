@@ -71,7 +71,7 @@ const schema = new mongoose.Schema({
   },
   admissionType: { 
     type: String, 
-    enum: ['Regular', 'Private', 'Transfer / Migration', 'Readmission', 'Scholarship'], 
+    enum: ['Regular', 'Private', 'Transfer', 'Transfer / Migration', 'Self-Finance', 'Readmission', 'Scholarship'], 
     default: 'Regular' 
   },
 
@@ -100,7 +100,7 @@ const schema = new mongoose.Schema({
     key: { type: String, required: true },
     fileUrl: { type: String, default: '' },
     requirementType: { type: String, enum: ['Required', 'Optional', 'Not Applicable'], default: 'Required' },
-    status: { type: String, enum: ['Pending', 'Verified', 'Rejected'], default: 'Pending' },
+    status: { type: String, enum: ['Pending', 'Submitted', 'Verified', 'Exempted', 'Rejected'], default: 'Pending' },
     verificationOfficer: { type: String, default: '' },
     verifiedAt: { type: Date },
     rejectionReason: { type: String, default: '' }

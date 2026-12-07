@@ -912,13 +912,25 @@ function StudentAdmissionWizardInner() {
           exemptedCredits: formData.exemptedCredits
         },
 
-        // Step 6: Documents (cap oversized inline data URLs to prevent HTTP 413 payload limits)
-        documents: (Array.isArray(formData.documents) ? formData.documents : []).map(d => {
+        // Step 6: Documents (include required schema keys + cap oversized inline data URLs to prevent HTTP 413)
+        documents: (Array.isArray(formData.documents) ? formData.documents : []).map((d, idx) => {
+          const docName = String(d?.name || d?.docType || `Document ${idx + 1}`).trim();
+          const docKey = String(
+            d?.key ||
+              docName
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '_')
+                .replace(/^_+|_+$/g, '') ||
+              `doc_${idx + 1}`
+          );
           const urlVal = typeof d?.preview === 'string' && d.preview.length <= 250000 ? d.preview : '';
           return {
-            docType: d?.docType || '',
-            status: d?.status || '',
+            name: docName,
+            key: docKey,
+            docType: docName,
+            status: d?.status || (d?.verified ? 'Verified' : 'Pending'),
             verified: d?.verified || false,
+            fileUrl: urlVal,
             documentUrl: urlVal
           };
         }),

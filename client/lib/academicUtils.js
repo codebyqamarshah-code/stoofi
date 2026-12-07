@@ -619,3 +619,82 @@ export function getSessionRangeInfo(rec) {
     duration
   };
 }
+
+/**
+ * Normalizes admission documents array to match StudentEnrollment Mongoose schema.
+ */
+export function normalizeEnrollmentDocuments(rawDocs) {
+  if (!Array.isArray(rawDocs)) return [];
+  const validStatuses = ['Pending', 'Submitted', 'Verified', 'Exempted', 'Rejected'];
+  const validReqs = ['Required', 'Optional', 'Not Applicable'];
+  return rawDocs
+    .filter(Boolean)
+    .map((d, idx) => {
+      const name = String(d?.name || d?.docType || `Document ${idx + 1}`).trim();
+      const key = String(
+        d?.key ||
+          name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '') ||
+          `doc_${idx + 1}`
+      );
+      const rawStatus = String(d?.status || '').trim();
+      let status = validStatuses.includes(rawStatus) ? rawStatus : 'Pending';
+      if (d?.verified && status === 'Pending') status = 'Verified';
+      return {
+        name,
+        key,
+        fileUrl: String(d?.fileUrl || d?.documentUrl || d?.preview || ''),
+        requirementType: validReqs.includes(d?.requirementType) ? d.requirementType : 'Required',
+        status,
+        verificationOfficer: String(d?.verificationOfficer || ''),
+        ...(status === 'Verified' ? { verifiedAt: d?.verifiedAt || new Date() } : {}),
+        rejectionReason: String(d?.rejectionReason || '')
+      };
+    });
+}
+
+/**
+ * Normalizes previousQualifications / qualifications array for StudentEnrollment schema.
+ */
+export function normalizeEnrollmentQualifications(rawQuals) {
+  if (!Array.isArray(rawQuals)) return [];
+  const validResults = ['Passed', 'Result Awaiting', 'Compartment'];
+  return rawQuals
+    .filter(Boolean)
+    .map((q) => {
+      const num = (v) => {
+        const parsed = parseFloat(String(v ?? '').replace(/[^0-9.-]/g, ''));
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      return {
+        qualification: String(q?.qualification || ''),
+        institute: String(q?.institute || q?.institution || ''),
+        awardingBody: String(q?.awardingBody || ''),
+        passingYear: String(q?.passingYear || q?.completionYear || ''),
+        rollNo: String(q?.rollNo || q?.rollNumber || ''),
+        totalMarks: num(q?.totalMarks),
+        obtainedMarks: num(q?.obtainedMarks),
+        percentage: num(q?.percentage),
+        grade: String(q?.grade || ''),
+        resultStatus: validResults.includes(q?.resultStatus) ? q.resultStatus : 'Passed',
+        documentUrl: String(q?.documentUrl || '')
+      };
+    });
+}
+
+/**
+ * Normalizes StudentEnrollment admissionType and shift enums.
+ */
+export function normalizeEnrollmentAdmissionType(val) {
+  const s = String(val || '').trim();
+  if (s === 'Transfer') return 'Transfer / Migration';
+  const allowed = ['Regular', 'Private', 'Transfer', 'Transfer / Migration', 'Self-Finance', 'Readmission', 'Scholarship'];
+  return allowed.includes(s) ? s : 'Regular';
+}
+
+export function normalizeEnrollmentShift(val) {
+  const s = String(val || '').trim();
+  return ['Morning', 'Evening', 'Weekend'].includes(s) ? s : 'Morning';
+}
