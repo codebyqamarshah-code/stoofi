@@ -52,10 +52,10 @@ import {
   CornerDownLeft,
   Sparkles
 } from 'lucide-react';
-import { DEFAULT_MENU_STRUCTURE, ICON_MAP, getStoredSidebar } from '@/lib/sidebarConfig';
+import { MINIMAL_FALLBACK_MENU_STRUCTURE, ICON_MAP, getStoredSidebar } from '@/lib/sidebarConfig';
 import { Button } from '@/components/ui/button';
 import { searchRoutes } from '@/lib/searchConfig';
-import { isRouteAllowed } from '@/lib/routeProtection';
+import { DEFAULT_FEES_ROLE_MATRIX, getDefaultHomeRoute, isRouteAllowed } from '@/lib/routeProtection';
 import api from '@/services/api';
 
 
@@ -67,7 +67,8 @@ export default function DashboardLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [menuStructure, setMenuStructure] = useState(DEFAULT_MENU_STRUCTURE);
+  const [feesMatrix, setFeesMatrix] = useState(DEFAULT_FEES_ROLE_MATRIX);
+  const [menuStructure, setMenuStructure] = useState(MINIMAL_FALLBACK_MENU_STRUCTURE);
 
   // Sync Portal Theme (exclusively controlled from Style -> BackGround Settings)
   useEffect(() => {
@@ -276,24 +277,37 @@ export default function DashboardLayout({ children }) {
 
 
 
-  // Sync sidebar configuration from localStorage and event listener
+  // Fetch authoritative server RBAC matrix for financial roles (never rely on localStorage role authority)
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const stored = getStoredSidebar(user?.role || 'Super Admin');
+    if (!isAuthenticated || !user?.role) return;
+    if (['Student', 'Teacher', 'Parent'].includes(user.role)) return;
+    let active = true;
+    api.get('/role/due-fees-permission')
+      .then(res => {
+        if (active && res?.success && res.matrix) {
+          setFeesMatrix(res.matrix);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [isAuthenticated, user?.role]);
+
+  // Sync sidebar configuration cleanly with role & live permissions
+  useEffect(() => {
+    if (typeof window !== 'undefined' && user?.role) {
+      const stored = getStoredSidebar(user.role, feesMatrix);
       if (stored && Array.isArray(stored)) {
         setMenuStructure(stored);
       }
 
-      const handleUpdate = (e) => {
-        if (e.detail?.menuData && Array.isArray(e.detail.menuData)) {
-          setMenuStructure(e.detail.menuData);
-        }
+      const handleUpdate = () => {
+        setMenuStructure(getStoredSidebar(user.role, feesMatrix));
       };
 
       window.addEventListener('stoofi_sidebar_updated', handleUpdate);
       return () => window.removeEventListener('stoofi_sidebar_updated', handleUpdate);
     }
-  }, [user?.role]);
+  }, [user?.role, feesMatrix]);
 
   // Navbar interactive states
   const [globalSearchStr, setGlobalSearchStr] = useState('');
@@ -433,8 +447,12 @@ export default function DashboardLayout({ children }) {
   }, []);
 
   useEffect(() => {
-    setMenuStructure(getStoredSidebar(user?.role || 'Super Admin'));
-  }, [user?.role]);
+    if (user?.role) {
+      setMenuStructure(getStoredSidebar(user.role, feesMatrix));
+    } else {
+      setMenuStructure(MINIMAL_FALLBACK_MENU_STRUCTURE);
+    }
+  }, [user?.role, feesMatrix]);
 
   // Guard ref so we only ever redirect once
   const redirectedRef = useRef(false);
@@ -483,20 +501,14 @@ export default function DashboardLayout({ children }) {
     }
   }, [mounted, authChecked, isAuthenticated, isLoading, user, router, pathname]);
 
-  // Route protection check based on role
+  // Route protection check based on role and live fees RBAC matrix
   useEffect(() => {
     if (!isLoading && user && mounted) {
-      if (!isRouteAllowed(user.role, pathname)) {
-        if (user.role === 'Student') {
-          router.replace('/dashboard/student');
-        } else if (user.role === 'Teacher') {
-          router.replace('/dashboard/teacher');
-        } else {
-          router.replace('/dashboard');
-        }
+      if (!isRouteAllowed(user.role, pathname, feesMatrix)) {
+        router.replace(getDefaultHomeRoute(user.role));
       }
     }
-  }, [pathname, user, isLoading, mounted, router]);
+  }, [pathname, user, isLoading, mounted, router, feesMatrix]);
 
   // Loading & Protection state: NEVER render dashboard contents until authenticated!
   if (!mounted || isLoading || !isAuthenticated || !user) {
@@ -516,6 +528,8 @@ export default function DashboardLayout({ children }) {
       </div>
     );
   }
+
+  const routeAllowed = isRouteAllowed(user.role, pathname, feesMatrix);
 
   const handleLogout = () => {
     logout();
@@ -1196,7 +1210,26 @@ export default function DashboardLayout({ children }) {
         </header>
 
         <main className="flex-1 overflow-auto bg-white dark:bg-white p-4 sm:p-6 md:p-8 custom-scrollbar">
-          {children}
+          {routeAllowed ? (
+            children
+          ) : (
+            <div className="max-w-lg mx-auto my-16 bg-white border border-rose-200 rounded-2xl p-8 text-center shadow-sm space-y-4">
+              <div className="mx-auto h-14 w-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+                <Shield className="h-7 w-7" />
+              </div>
+              <h2 className="text-xl font-black text-zinc-950">403 — Access Denied</h2>
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Your signed-in role (<strong>{user.role}</strong>) is not authorized to access <code className="font-mono text-rose-700">{pathname}</code>.
+              </p>
+              <Button
+                onClick={() => router.replace(getDefaultHomeRoute(user.role))}
+                style={{ backgroundColor: '#084A86' }}
+                className="text-white text-xs font-bold px-5 h-9 rounded-xl cursor-pointer"
+              >
+                Return to Authorized Dashboard
+              </Button>
+            </div>
+          )}
         </main>
       </div>
 

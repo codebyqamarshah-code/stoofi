@@ -180,6 +180,7 @@ async function handleUpdate(req) {
       setting.markModified && setting.markModified('customFieldsStaff');
       setting.markModified && setting.markModified('baseSetups');
       setting.markModified && setting.markModified('themeSettings');
+      setting.markModified && setting.markModified('feesRolePermissions');
       await setting.save();
     }
 

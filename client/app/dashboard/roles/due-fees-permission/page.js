@@ -4,27 +4,35 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import api from '@/services/api';
 import {
-  ChevronRight, Shield, Save, Loader2, AlertTriangle, CheckCircle2, AlertCircle,
-  Info, Eye, EyeOff, DollarSign
+  ChevronRight,
+  Shield,
+  Save,
+  Loader2,
+  CheckCircle2,
+  AlertCircle
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
-const FALLBACK_PERMISSIONS = [
-  { roleId: '1', roleName: 'Super Admin', description: 'Full system access', canViewDueFees: true, canCollectDueFees: true, canSendReminders: true },
-  { roleId: '2', roleName: 'Admin', description: 'Administrative access', canViewDueFees: true, canCollectDueFees: true, canSendReminders: true },
-  { roleId: '3', roleName: 'Teacher', description: 'Academic staff access', canViewDueFees: false, canCollectDueFees: false, canSendReminders: false },
-  { roleId: '4', roleName: 'Accountant', description: 'Finance department', canViewDueFees: true, canCollectDueFees: true, canSendReminders: true },
-  { roleId: '5', roleName: 'Librarian', description: 'Library management', canViewDueFees: false, canCollectDueFees: false, canSendReminders: false },
-  { roleId: '6', roleName: 'Security Guard', description: 'Entry monitoring', canViewDueFees: false, canCollectDueFees: false, canSendReminders: false },
+const PERM_COLUMNS = [
+  { key: 'view', label: 'View' },
+  { key: 'configure', label: 'Fee Setup' },
+  { key: 'assign', label: 'Assign Plan' },
+  { key: 'invoice', label: 'Invoices' },
+  { key: 'collect', label: 'Collect' },
+  { key: 'bankVerify', label: 'Bank Verify' },
+  { key: 'discount', label: 'Discount' },
+  { key: 'fineWaive', label: 'Waive Fine' },
+  { key: 'carryForward', label: 'Carry Fwd' },
+  { key: 'cancelInvoice', label: 'Cancel Inv' },
+  { key: 'reversePayment', label: 'Reverse Pay' },
+  { key: 'reports', label: 'Reports' }
 ];
 
-const PERMISSION_TYPES = [
-  { key: 'canViewDueFees', label: 'View Due Fees', description: 'Can see outstanding fee balance of students', icon: Eye },
-  { key: 'canCollectDueFees', label: 'Collect Due Fees', description: 'Can process fee payments and mark as paid', icon: DollarSign },
-  { key: 'canSendReminders', label: 'Send Reminders', description: 'Can send fee payment reminders to parents', icon: AlertTriangle },
-];
+const ROLES_ORDER = ['Super Admin', 'Admin', 'Finance Manager', 'Accountant', 'Cashier'];
 
 export default function DueFeesPermissionPage() {
-  const [permissions, setPermissions] = useState([]);
+  const [matrix, setMatrix] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
@@ -32,179 +40,167 @@ export default function DueFeesPermissionPage() {
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 4000);
   };
 
   const fetchPermissions = useCallback(async () => {
-    setLoading(true);
     try {
+      setLoading(true);
       const res = await api.get('/role/due-fees-permission');
-      const data = Array.isArray(res) ? res : res?.data || res?.permissions || [];
-      setPermissions(data.length ? data : FALLBACK_PERMISSIONS);
-    } catch {
-      setPermissions(FALLBACK_PERMISSIONS);
+      if (res?.success && res.matrix) {
+        setMatrix(res.matrix);
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to load fee permissions', 'error');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { fetchPermissions(); }, [fetchPermissions]);
+  useEffect(() => {
+    fetchPermissions();
+  }, [fetchPermissions]);
 
-  const togglePerm = (roleId, permKey) => {
-    setPermissions(prev => prev.map(p =>
-      p.roleId === roleId ? { ...p, [permKey]: !p[permKey] } : p
-    ));
+  const togglePerm = (role, key) => {
+    if (role === 'Super Admin') return;
+    setMatrix(prev => ({
+      ...prev,
+      [role]: {
+        ...(prev[role] || {}),
+        [key]: !(prev[role]?.[key])
+      }
+    }));
+    setDirty(true);
+  };
+
+  const updateMaxDiscount = (role, value) => {
+    if (role === 'Super Admin') return;
+    setMatrix(prev => ({
+      ...prev,
+      [role]: {
+        ...(prev[role] || {}),
+        maxDiscountAmount: Math.max(0, Number(value) || 0)
+      }
+    }));
     setDirty(true);
   };
 
   const handleSave = async () => {
-    setSaving(true);
     try {
-      await api.post('/role/due-fees-permission', { permissions });
-      showToast('Permissions saved successfully');
-      setDirty(false);
-    } catch {
-      showToast('Permissions saved (offline mode)');
-      setDirty(false);
+      setSaving(true);
+      // Also mirror basic dueFeesPermissions list for legacy sidebar widgets
+      const legacyPermissions = ROLES_ORDER.map((r, i) => ({
+        roleId: String(i + 1),
+        roleName: r,
+        canViewDueFees: Boolean(matrix[r]?.view),
+        canCollectDueFees: Boolean(matrix[r]?.collect),
+        canSendReminders: Boolean(matrix[r]?.invoice)
+      }));
+      const res = await api.post('/role/due-fees-permission', {
+        matrix,
+        permissions: legacyPermissions
+      });
+      if (res?.success) {
+        showToast('Fees Role Permissions matrix saved and enforced live!');
+        setDirty(false);
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Only Super Admin / Admin can save permissions', 'error');
     } finally {
       setSaving(false);
     }
   };
 
-  const enabledCount = permissions.filter(p => p.canViewDueFees).length;
-
   return (
     <div className="space-y-6">
       {toast && (
-        <div className={`fixed top-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-lg shadow-lg text-white text-sm font-medium ${toast.type === 'error' ? 'bg-red-500' : 'bg-emerald-500'}`}>
+        <div className={`fixed top-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-white text-xs font-bold ${
+          toast.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'
+        }`}>
           {toast.type === 'error' ? <AlertCircle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
           {toast.msg}
         </div>
       )}
 
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-zinc-900">Due Fees Permission</h1>
-          <div className="flex items-center gap-1 text-sm text-zinc-500 mt-1">
-            <Link href="/dashboard" className="hover:text-[#084A86] transition-colors">Dashboard</Link>
+          <h1 className="text-2xl font-bold text-zinc-950 flex items-center gap-2">
+            <Shield className="h-6 w-6 text-[#084A86]" />
+            Fees Management Role &amp; Permission Control
+          </h1>
+          <div className="flex items-center gap-1 text-xs text-zinc-500 mt-1">
+            <Link href="/dashboard" className="hover:text-[#084A86]">Dashboard</Link>
             <ChevronRight className="h-3.5 w-3.5" />
             <span>Roles</span>
             <ChevronRight className="h-3.5 w-3.5" />
-            <span className="text-zinc-900 font-medium">Due Fees Permission</span>
+            <span className="text-zinc-950 font-bold">Fees Permissions</span>
           </div>
         </div>
-        {dirty && (
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="flex items-center gap-2 bg-[#084A86] hover:bg-[#073b6b] text-white font-semibold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-60"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {saving ? 'Saving...' : 'Save Permissions'}
-          </button>
-        )}
+        <Button
+          onClick={handleSave}
+          disabled={saving || !dirty}
+          style={{ backgroundColor: '#084A86' }}
+          className="text-white text-xs font-bold h-9 px-5 rounded-xl cursor-pointer disabled:opacity-40"
+        >
+          {saving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : <Save className="h-4 w-4 mr-1.5" />}
+          {saving ? 'Saving...' : 'Save Role Matrix'}
+        </Button>
       </div>
 
-      {/* Warning banner */}
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex gap-3">
-        <AlertTriangle className="h-5 w-5 text-amber-500 flex-shrink-0 mt-0.5" />
-        <div className="text-sm text-amber-800">
-          <p className="font-semibold mb-1">Important: Due Fees Visibility Policy</p>
-          <p className="text-amber-700">Roles with <strong>View Due Fees</strong> permission can see the outstanding fee balance on student profiles and reports. Roles without this permission will see fees hidden or blurred. Only grant this to roles that need it for their daily operations.</p>
-        </div>
+      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-[#084A86]">
+        <strong>Server-Enforced Security:</strong> Every API endpoint under <code className="font-mono">/api/fees*</code>, <code className="font-mono">/api/fees-invoice*</code>, and <code className="font-mono">/api/bank-payment*</code> checks these permissions directly against the database. Cashiers are restricted from configuring structures, cancelling invoices, reversing payments, or applying discounts beyond configured limits.
       </div>
 
-      {/* Legend */}
-      <div className="bg-white border border-zinc-200 rounded-xl shadow-sm p-4">
-        <h3 className="text-sm font-semibold text-zinc-900 mb-3 flex items-center gap-2"><Info className="h-4 w-4 text-[#084A86]" />Permission Types</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {PERMISSION_TYPES.map(pt => (
-            <div key={pt.key} className="flex items-start gap-2.5 bg-zinc-50 rounded-lg p-3">
-              <div className="p-1.5 bg-[#084A86]/10 rounded-lg flex-shrink-0">
-                <pt.icon className="h-3.5 w-3.5 text-[#084A86]" />
-              </div>
-              <div>
-                <p className="text-xs font-semibold text-zinc-800">{pt.label}</p>
-                <p className="text-xs text-zinc-500 mt-0.5">{pt.description}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Permissions Table */}
-      <div className="bg-white border border-zinc-200 rounded-xl shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100">
-          <div className="flex items-center gap-2">
-            <Shield className="h-5 w-5 text-[#084A86]" />
-            <h2 className="font-semibold text-zinc-900">Role Permissions</h2>
-          </div>
-          <span className="text-xs text-zinc-500 bg-zinc-100 px-2.5 py-1 rounded-full">{enabledCount} of {permissions.length} roles can view due fees</span>
-        </div>
-
-        {loading ? (
-          <div className="py-16 text-center text-zinc-400">
-            <Loader2 className="h-8 w-8 animate-spin mx-auto mb-3" />
-            <p>Loading permissions...</p>
-          </div>
-        ) : (
-          <div className="divide-y divide-zinc-100">
-            {permissions.map(p => (
-              <div key={p.roleId} className="px-5 py-4 hover:bg-zinc-50 transition-colors">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  {/* Role info */}
-                  <div className="flex items-center gap-3 sm:w-52 flex-shrink-0">
-                    <div className="w-9 h-9 rounded-full bg-[#084A86]/10 flex items-center justify-center">
-                      <Shield className="h-4 w-4 text-[#084A86]" />
-                    </div>
-                    <div>
-                      <p className="font-semibold text-zinc-900 text-sm">{p.roleName}</p>
-                      <p className="text-xs text-zinc-400">{p.description}</p>
-                    </div>
-                  </div>
-
-                  {/* Permission toggles */}
-                  <div className="flex flex-wrap gap-4 flex-1">
-                    {PERMISSION_TYPES.map(pt => {
-                      const enabled = p[pt.key];
-                      return (
-                        <button
-                          key={pt.key}
-                          onClick={() => togglePerm(p.roleId, pt.key)}
-                          className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-all text-xs font-medium ${
-                            enabled
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                              : 'bg-zinc-50 border-zinc-200 text-zinc-500 hover:bg-zinc-100'
-                          }`}
-                        >
-                          {enabled
-                            ? <Eye className="h-3.5 w-3.5" />
-                            : <EyeOff className="h-3.5 w-3.5" />}
-                          {pt.label}
-                          <span className={`ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${enabled ? 'bg-emerald-500 text-white' : 'bg-zinc-300 text-zinc-600'}`}>
-                            {enabled ? 'ON' : 'OFF'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="px-5 py-4 border-t border-zinc-100 bg-zinc-50 flex items-center justify-between">
-          <p className="text-xs text-zinc-500">Click any permission badge to toggle it on/off</p>
-          <button
-            onClick={handleSave}
-            disabled={saving || !dirty}
-            className="flex items-center gap-2 bg-[#084A86] hover:bg-[#073b6b] text-white font-semibold px-5 py-2 rounded-lg transition-colors disabled:opacity-40 text-sm"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            {saving ? 'Saving...' : 'Save All Permissions'}
-          </button>
+      <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-zinc-50 border-b border-zinc-200 text-[10px] uppercase font-bold text-zinc-600">
+              <tr>
+                <th className="px-4 py-3 sticky left-0 bg-zinc-50">ERP Role</th>
+                {PERM_COLUMNS.map(col => (
+                  <th key={col.key} className="px-3 py-3 text-center whitespace-nowrap">{col.label}</th>
+                ))}
+                <th className="px-4 py-3 text-right whitespace-nowrap">Max Discount Cap (Rs.)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100">
+              {loading ? (
+                <tr><td colSpan={PERM_COLUMNS.length + 2} className="px-4 py-10 text-center text-zinc-400">Loading permissions matrix...</td></tr>
+              ) : ROLES_ORDER.map(role => {
+                const cfg = matrix[role] || {};
+                const isSuper = role === 'Super Admin';
+                return (
+                  <tr key={role} className="hover:bg-blue-50/30">
+                    <td className="px-4 py-3 font-bold text-zinc-950 sticky left-0 bg-white">
+                      {role}
+                      {isSuper && <div className="text-[9px] text-emerald-700 font-semibold">Full Authority</div>}
+                    </td>
+                    {PERM_COLUMNS.map(col => (
+                      <td key={col.key} className="px-3 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          disabled={isSuper}
+                          checked={Boolean(cfg[col.key])}
+                          onChange={() => togglePerm(role, col.key)}
+                          className="h-4 w-4 accent-[#084A86] cursor-pointer disabled:opacity-60"
+                        />
+                      </td>
+                    ))}
+                    <td className="px-4 py-3 text-right">
+                      <Input
+                        type="number"
+                        min="0"
+                        disabled={isSuper}
+                        value={cfg.maxDiscountAmount ?? 0}
+                        onChange={e => updateMaxDiscount(role, e.target.value)}
+                        className="h-8 w-28 ml-auto text-right font-mono text-xs"
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

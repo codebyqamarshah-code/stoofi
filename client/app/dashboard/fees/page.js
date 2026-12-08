@@ -2,97 +2,74 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { 
-  ChevronRight, 
-  DollarSign, 
-  Layers, 
-  Tag, 
-  FileText, 
-  Building, 
-  ArrowRightLeft, 
-  TrendingUp, 
-  CheckCircle2, 
-  AlertCircle, 
-  Clock, 
-  Search, 
-  Download, 
-  Printer, 
-  ArrowUpRight,
-  Wallet
+import {
+  ChevronRight,
+  Layers,
+  Tag,
+  FileText,
+  Building,
+  ArrowRightLeft,
+  CheckCircle2,
+  AlertCircle,
+  Search,
+  Wallet,
+  Sparkles,
+  UserCheck,
+  FileBarChart,
+  Settings,
+  Shield
 } from 'lucide-react';
 import api from '@/services/api';
 import TableExportToolbar from '@/components/ui/TableExportToolbar';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function FeesDashboardPage() {
   const [invoices, setInvoices] = useState([]);
-  const [bankPayments, setBankPayments] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [types, setTypes] = useState([]);
+  const [reportSummary, setReportSummary] = useState({
+    totalInvoiced: 0,
+    totalCollected: 0,
+    totalOutstanding: 0,
+    pendingBankCount: 0,
+    totalInvoices: 0
+  });
+  const [counts, setCounts] = useState({ groups: 0, types: 0, structures: 0, assignments: 0 });
   const [loading, setLoading] = useState(true);
   const [searchTxn, setSearchTxn] = useState('');
 
-  const fetchFeesData = async () => {
-    try {
-      setLoading(true);
-      const [invRes, bankRes, grpRes, typeRes] = await Promise.all([
-        api.get('/fees-invoice?limit=50').catch(() => null),
-        api.get('/bank-payment').catch(() => null),
-        api.get('/fees/group').catch(() => null),
-        api.get('/fees/type').catch(() => null)
-      ]);
-
-      if (invRes?.success && Array.isArray(invRes.data)) {
-        setInvoices(invRes.data);
-      }
-      if (bankRes?.success && Array.isArray(bankRes.data)) {
-        setBankPayments(bankRes.data);
-      }
-      if (grpRes?.success && Array.isArray(grpRes.data)) {
-        setGroups(grpRes.data);
-      }
-      if (typeRes?.success && Array.isArray(typeRes.data)) {
-        setTypes(typeRes.data);
-      }
-    } catch (e) {
-      console.error('Fees overview fetch error:', e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
+    const fetchFeesData = async () => {
+      try {
+        setLoading(true);
+        const [invRes, repRes, grpRes, typeRes, strRes, asgRes] = await Promise.all([
+          api.get('/fees-invoice?limit=25').catch(() => null),
+          api.get('/report/fees?type=overview').catch(() => null),
+          api.get('/fees/group').catch(() => null),
+          api.get('/fees/type').catch(() => null),
+          api.get('/fees/structure').catch(() => null),
+          api.get('/fees/assignments').catch(() => null)
+        ]);
+
+        if (invRes?.success && Array.isArray(invRes.data)) setInvoices(invRes.data);
+        if (repRes?.success && repRes.summary) setReportSummary(repRes.summary);
+        setCounts({
+          groups: grpRes?.data?.length || 0,
+          types: typeRes?.data?.length || 0,
+          structures: strRes?.data?.length || 0,
+          assignments: asgRes?.data?.length || 0
+        });
+      } catch (e) {
+        console.error('Fees overview fetch error:', e);
+      } finally {
+        setLoading(false);
+      }
+    };
     fetchFeesData();
   }, []);
 
-  // Compute live stats
-  const stats = useMemo(() => {
-    const totalInvoicePaid = invoices.reduce((sum, inv) => sum + (Number(inv.paid) || 0), 0);
-    const bankCollected = bankPayments.filter(b => b.status !== 'Rejected').reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
-    const totalCollected = totalInvoicePaid + bankCollected;
-    const totalPending = invoices.reduce((sum, inv) => sum + (Number(inv.balance) || 0), 0);
-    const totalAmount = invoices.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0) + bankCollected;
-    const pendingBankCount = bankPayments.filter(b => b.status === 'Pending').length;
-    const paidInvoicesCount = invoices.filter(inv => String(inv.status).toLowerCase() === 'paid').length;
-
-    return {
-      totalCollected,
-      totalPending,
-      totalAmount,
-      totalInvoices: invoices.length,
-      paidInvoicesCount,
-      pendingBankCount,
-      totalGroups: groups.length,
-      totalTypes: types.length
-    };
-  }, [invoices, bankPayments, groups, types]);
-
-  // Filtered recent transactions
   const filteredRecent = useMemo(() => {
     if (!searchTxn.trim()) return invoices.slice(0, 10);
     const q = searchTxn.toLowerCase().trim();
-    return invoices.filter(inv => 
+    return invoices.filter(inv =>
       (inv.student || '').toLowerCase().includes(q) ||
       (inv.admissionNo || '').toLowerCase().includes(q) ||
       (inv.invoiceNo || '').toLowerCase().includes(q) ||
@@ -100,31 +77,46 @@ export default function FeesDashboardPage() {
     ).slice(0, 10);
   }, [invoices, searchTxn]);
 
+  const modules = [
+    { title: 'Fees Collection', desc: 'Collect payments, issue receipts & ledgers', href: '/dashboard/fees/collection', icon: Wallet, badge: `${reportSummary.totalInvoices || 0} Invoices` },
+    { title: 'Fees Invoice', desc: 'Manual, bulk Monthly/Semester & Drafts', href: '/dashboard/fees/invoice', icon: FileText, badge: 'INV Billing' },
+    { title: 'Fee Structures', desc: 'Program & Session tuition fee plans', href: '/dashboard/fees/structure', icon: Sparkles, badge: `${counts.structures} Plans` },
+    { title: 'Student Assignments', desc: 'Assign structures & approved concessions', href: '/dashboard/fees/assignments', icon: UserCheck, badge: `${counts.assignments} Assigned` },
+    { title: 'Fee Groups', desc: 'Logical academic & hostel packages', href: '/dashboard/fees/group', icon: Layers, badge: `${counts.groups} Groups` },
+    { title: 'Fee Types', desc: 'Recurring & One-Time fee heads', href: '/dashboard/fees/type', icon: Tag, badge: `${counts.types} Heads` },
+    { title: 'Bank Verification', desc: 'Verify deposits, reject or allocate safely', href: '/dashboard/fees/bank-payment', icon: Building, badge: `${reportSummary.pendingBankCount || 0} Pending` },
+    { title: 'Carry Forward', desc: 'Session-to-session safe balance rollover', href: '/dashboard/fees/carry-forward', icon: ArrowRightLeft, badge: 'Arrears' },
+    { title: 'Fees Reports', desc: 'Collections, defaulters, waivers & fines', href: '/dashboard/report/fees', icon: FileBarChart, badge: 'Analytics' },
+    { title: 'Fees Settings', desc: 'Invoice/Receipt prefixes, due day & rules', href: '/dashboard/settings/fees/fees-invoice-settings', icon: Settings, badge: 'Config' },
+    { title: 'Role Permissions', desc: 'Cashier, Accountant & Manager caps', href: '/dashboard/roles/due-fees-permission', icon: Shield, badge: 'RBAC' }
+  ];
+
   return (
     <div className="space-y-6 pb-12">
-      {/* Header & Breadcrumb */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-950">Fees Management Overview</h1>
-          <p className="text-xs text-zinc-500 mt-1">Live analytics, fee collection tracking, invoices, and payment structures.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-950">Fees Management ERP Hub</h1>
+          <p className="text-xs text-zinc-500 mt-1">
+            Authoritative fee structures, student assignments, verified collections, bank reconciliation, and carry-forward reporting.
+          </p>
         </div>
         <div className="flex items-center text-xs text-zinc-500">
-          <Link href="/dashboard" className="hover:text-zinc-900 transition-colors">Dashboard</Link>
+          <Link href="/dashboard" className="hover:text-zinc-900">Dashboard</Link>
           <ChevronRight className="h-3.5 w-3.5 mx-1" />
-          <span className="font-semibold text-zinc-950">Fees</span>
+          <span className="font-semibold text-zinc-950">Fees Overview</span>
         </div>
       </div>
 
-      {/* Top 4 KPI Cards */}
+      {/* Authoritative Live KPI Cards (NO double counting BankPayments!) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Total Collected</span>
-            <div className="text-2xl font-black text-emerald-600 mt-1">
-              Rs. {stats.totalCollected.toLocaleString()}
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Confirmed Collected</span>
+            <div className="text-2xl font-black text-emerald-600 mt-1 font-mono">
+              Rs. {(reportSummary.totalCollected || 0).toLocaleString()}
             </div>
             <div className="text-[11px] font-semibold text-zinc-400 mt-0.5">
-              {stats.paidInvoicesCount} invoices fully settled
+              Verified receipts &amp; counter payments
             </div>
           </div>
           <div className="h-12 w-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
@@ -134,12 +126,12 @@ export default function FeesDashboardPage() {
 
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Pending Balance</span>
-            <div className="text-2xl font-black text-rose-600 mt-1">
-              Rs. {stats.totalPending.toLocaleString()}
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Outstanding Dues</span>
+            <div className="text-2xl font-black text-rose-600 mt-1 font-mono">
+              Rs. {(reportSummary.totalOutstanding || 0).toLocaleString()}
             </div>
             <div className="text-[11px] font-semibold text-zinc-400 mt-0.5">
-              Outstanding student dues
+              Across {reportSummary.defaultersCount || 0} student account(s)
             </div>
           </div>
           <div className="h-12 w-12 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
@@ -149,12 +141,12 @@ export default function FeesDashboardPage() {
 
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Total Issued</span>
-            <div className="text-2xl font-black text-[#084A86] mt-1">
-              Rs. {stats.totalAmount.toLocaleString()}
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Total Net Billed</span>
+            <div className="text-2xl font-black text-[#084A86] mt-1 font-mono">
+              Rs. {(reportSummary.totalInvoiced || 0).toLocaleString()}
             </div>
             <div className="text-[11px] font-semibold text-zinc-400 mt-0.5">
-              Across {stats.totalInvoices} generated vouchers
+              {reportSummary.totalInvoices || 0} active issued invoices
             </div>
           </div>
           <div className="h-12 w-12 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#084A86]">
@@ -164,12 +156,12 @@ export default function FeesDashboardPage() {
 
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Bank Approvals</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Pending Bank Slips</span>
             <div className="text-2xl font-black text-amber-600 mt-1">
-              {stats.pendingBankCount} Pending
+              {reportSummary.pendingBankCount || 0} Pending
             </div>
             <div className="text-[11px] font-semibold text-zinc-400 mt-0.5">
-              Online & bank slip verifications
+              Rs. {(reportSummary.pendingBankAmount || 0).toLocaleString()} awaiting clearance
             </div>
           </div>
           <div className="h-12 w-12 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
@@ -178,177 +170,91 @@ export default function FeesDashboardPage() {
         </div>
       </div>
 
-      {/* Quick Navigation Cards (6 Modules) */}
+      {/* Modules Grid */}
       <div>
-        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-800 mb-3">Fees Modules</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
-          {[
-            {
-              title: 'Fees Collection',
-              desc: 'Collect & record student payments',
-              href: '/dashboard/fees/collection',
-              icon: Wallet,
-              badge: `${stats.totalInvoices} Invoices`
-            },
-            {
-              title: 'Fees Invoice',
-              desc: 'Generate & print fee vouchers',
-              href: '/dashboard/fees/invoice',
-              icon: FileText,
-              badge: 'Vouchers'
-            },
-            {
-              title: 'Fees Group',
-              desc: 'Class & session fee categories',
-              href: '/dashboard/fees/group',
-              icon: Layers,
-              badge: `${stats.totalGroups} Groups`
-            },
-            {
-              title: 'Fees Type',
-              desc: 'Tuition, exam, transport types',
-              href: '/dashboard/fees/type',
-              icon: Tag,
-              badge: `${stats.totalTypes} Types`
-            },
-            {
-              title: 'Bank Payment',
-              desc: 'Approve online & bank transfers',
-              href: '/dashboard/fees/bank-payment',
-              icon: Building,
-              badge: `${stats.pendingBankCount} Awaiting`
-            },
-            {
-              title: 'Carry Forward',
-              desc: 'Forward previous session dues',
-              href: '/dashboard/fees/carry-forward',
-              icon: ArrowRightLeft,
-              badge: 'Session Dues'
-            }
-          ].map((item, idx) => {
-            const Icon = item.icon;
+        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-800 mb-3">Fees ERP Modules</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+          {modules.map(m => {
+            const Icon = m.icon;
             return (
-              <Link key={idx} href={item.href}>
-                <div className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-xs hover:border-[#084A86] hover:shadow-md transition-all flex flex-col justify-between h-36 group cursor-pointer">
-                  <div className="flex items-center justify-between">
-                    <div className="h-10 w-10 rounded-xl bg-zinc-100 group-hover:bg-blue-50 text-zinc-800 group-hover:text-[#084A86] flex items-center justify-center transition-colors">
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <ArrowUpRight className="h-4 w-4 text-zinc-400 group-hover:text-[#084A86] transition-colors" />
+              <Link
+                key={m.href}
+                href={m.href}
+                className="bg-white border border-zinc-200 rounded-2xl p-4 hover:border-[#084A86] hover:shadow-md transition-all group"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="h-10 w-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#084A86] group-hover:bg-[#084A86] group-hover:text-white transition-colors">
+                    <Icon className="h-5 w-5" />
                   </div>
-                  <div>
-                    <div className="font-bold text-sm text-zinc-950 group-hover:text-[#084A86] transition-colors">
-                      {item.title}
-                    </div>
-                    <div className="text-[11px] text-zinc-500 line-clamp-1 mt-0.5">
-                      {item.desc}
-                    </div>
-                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 border border-zinc-200">
+                    {m.badge}
+                  </span>
                 </div>
+                <div className="mt-3 font-bold text-sm text-zinc-950">{m.title}</div>
+                <div className="text-xs text-zinc-500 mt-0.5">{m.desc}</div>
               </Link>
             );
           })}
         </div>
       </div>
 
-      {/* Recent Collected Fees Table */}
-      <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-zinc-950">Recent Fee Invoices & Transactions</h2>
-            <p className="text-xs text-zinc-500">Live records from system database</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
-              <Input 
+      {/* Recent Issued Invoices */}
+      <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-zinc-950 uppercase tracking-wider">Recent Invoices</h2>
+          <div className="flex items-center gap-2">
+            <div className="relative w-64">
+              <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
                 value={searchTxn}
                 onChange={e => setSearchTxn(e.target.value)}
-                placeholder="Search student or voucher..."
-                className="pl-8 h-8 text-xs w-48 sm:w-60 bg-white border-zinc-300 rounded-xl"
+                placeholder="Quick search student / invoice..."
+                className="pl-8 h-8 text-xs rounded-lg"
               />
             </div>
-            <TableExportToolbar />
+            <TableExportToolbar
+              data={filteredRecent}
+              columns={[
+                { key: 'invoiceNo', label: 'Invoice No' },
+                { key: 'student', label: 'Student' },
+                { key: 'feeType', label: 'Fee Head' },
+                { key: 'netPayable', label: 'Net Payable' },
+                { key: 'paid', label: 'Paid' },
+                { key: 'balance', label: 'Balance' },
+                { key: 'status', label: 'Status' }
+              ]}
+              title="Recent Invoices"
+            />
           </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
-            <thead className="text-[11px] text-zinc-600 uppercase bg-zinc-50 border-b border-zinc-200 font-bold">
+            <thead className="bg-zinc-50 border-b border-zinc-200 text-[10px] uppercase font-bold text-zinc-600">
               <tr>
-                <th className="px-4 py-3">Voucher #</th>
-                <th className="px-4 py-3">Student Name</th>
-                <th className="px-4 py-3">Class & Adm</th>
-                <th className="px-4 py-3">Fee Type</th>
-                <th className="px-4 py-3">Amount</th>
-                <th className="px-4 py-3">Paid</th>
-                <th className="px-4 py-3">Balance</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3 text-right">Action</th>
+                <th className="px-3 py-2.5">Invoice No</th>
+                <th className="px-3 py-2.5">Student &amp; Adm</th>
+                <th className="px-3 py-2.5">Fee Head / Period</th>
+                <th className="px-3 py-2.5 text-right">Net Payable</th>
+                <th className="px-3 py-2.5 text-right">Paid</th>
+                <th className="px-3 py-2.5 text-right">Balance</th>
+                <th className="px-3 py-2.5">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-zinc-500 font-medium">
-                    Loading fee records...
-                  </td>
+                <tr><td colSpan="7" className="px-3 py-8 text-center text-zinc-400">Loading...</td></tr>
+              ) : filteredRecent.map(inv => (
+                <tr key={inv._id} className="hover:bg-zinc-50">
+                  <td className="px-3 py-2.5 font-mono font-bold text-[#084A86]">{inv.invoiceNo || inv.challanNo}</td>
+                  <td className="px-3 py-2.5 font-semibold">{inv.student} ({inv.admissionNo})</td>
+                  <td className="px-3 py-2.5 text-zinc-600">{inv.feeType} ({inv.billingMonth || '—'})</td>
+                  <td className="px-3 py-2.5 text-right font-mono font-bold">Rs. {Number(inv.netPayable ?? inv.amount).toLocaleString()}</td>
+                  <td className="px-3 py-2.5 text-right font-mono text-emerald-700">Rs. {Number(inv.paid || 0).toLocaleString()}</td>
+                  <td className="px-3 py-2.5 text-right font-mono text-rose-700 font-bold">Rs. {Number(inv.balance || 0).toLocaleString()}</td>
+                  <td className="px-3 py-2.5 font-bold">{inv.status}</td>
                 </tr>
-              ) : filteredRecent.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-zinc-500 font-medium">
-                    No fee records found. Use Fees Collection or Invoice to issue vouchers.
-                  </td>
-                </tr>
-              ) : (
-                filteredRecent.map((inv, idx) => (
-                  <tr key={inv._id || idx} className="hover:bg-zinc-50/80 transition-colors">
-                    <td className="px-4 py-3.5 font-bold text-zinc-950">
-                      {inv.invoiceNo || `INV-${1000 + idx}`}
-                    </td>
-                    <td className="px-4 py-3.5 font-semibold text-zinc-900">
-                      {inv.student}
-                    </td>
-                    <td className="px-4 py-3.5 text-zinc-600">
-                      {inv.className || 'Class 10'} &bull; <span className="font-mono text-[10px] text-zinc-500">{inv.admissionNo || '—'}</span>
-                    </td>
-                    <td className="px-4 py-3.5 text-zinc-700">
-                      {inv.feeType || 'Tuition Fee'}
-                    </td>
-                    <td className="px-4 py-3.5 font-semibold text-zinc-950">
-                      Rs. {Number(inv.amount || 0).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3.5 font-semibold text-emerald-600">
-                      Rs. {Number(inv.paid || 0).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3.5 font-semibold text-rose-600">
-                      Rs. {Number(inv.balance || 0).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        String(inv.status).toLowerCase() === 'paid'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : String(inv.status).toLowerCase() === 'partial'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                          : 'bg-rose-50 text-rose-700 border border-rose-200'
-                      }`}>
-                        {inv.status || 'Unpaid'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 text-zinc-500">
-                      {inv.date ? new Date(inv.date).toLocaleDateString() : new Date().toLocaleDateString()}
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <Link href="/dashboard/fees/invoice">
-                        <Button size="sm" variant="outline" className="h-7 text-[11px] px-2.5 rounded-lg border-zinc-200 text-zinc-800">
-                          View
-                        </Button>
-                      </Link>
-                    </td>
-                  </tr>
-                ))
-              )}
+              ))}
             </tbody>
           </table>
         </div>

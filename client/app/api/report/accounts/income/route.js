@@ -1,74 +1,133 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { FeePayment, FeesInvoice, BankPayment } from '@/lib/models';
+import { FeePayment, FeesInvoice, Income } from '@/lib/models';
+import {
+  authorizeFeesRequest,
+  ensureFeesSystemBootstrapped,
+  fromPaisa,
+  parseFlexibleDate,
+  roundMoney,
+  toPaisa
+} from '@/lib/feesEngine';
 
-const SAMPLE_INCOME = [
-  { receiptNo: 'PRC-REC-2026-081', date: '2026-10-25', source: 'Tuition Fee — BS Psychology Fall', studentName: 'Ayesha Noor', rollNo: 'PRC-PSY-014', category: 'Tuition Fee', amount: 48000, paymentMethod: 'Bank Transfer (Meezan)', bankName: 'Meezan Bank Ltd', status: 'Cleared', receivedBy: 'Accounts Officer' },
-  { receiptNo: 'PRC-REC-2026-082', date: '2026-10-24', source: 'Tuition Fee — FSC OTT Term 1', studentName: 'Muhammad Hamza', rollNo: 'PRC-OTT-002', category: 'Tuition Fee', amount: 35000, paymentMethod: 'Cash Counter', bankName: 'Campus Cash Desk', status: 'Cleared', receivedBy: 'Accounts Officer' },
-  { receiptNo: 'PRC-REC-2026-083', date: '2026-10-24', source: 'Clinical Lab Training Fee', studentName: 'Fatima Zahra', rollNo: 'PRC-OTT-008', category: 'Lab & Clinical', amount: 15000, paymentMethod: 'HBL Online', bankName: 'Habib Bank Ltd', status: 'Cleared', receivedBy: 'Cashier' },
-  { receiptNo: 'PRC-REC-2026-084', date: '2026-10-23', source: 'Admission Registration Form & Prospectus', studentName: 'Usman Ali', rollNo: 'REG-2026-119', category: 'Admission / Prospectus', amount: 3000, paymentMethod: 'Cash Counter', bankName: 'Campus Cash Desk', status: 'Cleared', receivedBy: 'Admissions Officer' },
-  { receiptNo: 'PRC-REC-2026-085', date: '2026-10-22', source: 'Tuition Fee — BS RIT Radiology', studentName: 'Bilal Hassan', rollNo: 'PRC-RIT-005', category: 'Tuition Fee', amount: 52000, paymentMethod: 'Allied Bank Pay Order', bankName: 'Allied Bank Ltd', status: 'Cleared', receivedBy: 'Chief Accountant' },
-  { receiptNo: 'PRC-REC-2026-086', date: '2026-10-22', source: 'Campus Hostel Semester Rent', studentName: 'Hamna Tariq', rollNo: 'PRC-NUR-011', category: 'Hostel Charges', amount: 30000, paymentMethod: 'Bank Transfer (Meezan)', bankName: 'Meezan Bank Ltd', status: 'Cleared', receivedBy: 'Hostel Warden / Accounts' },
-  { receiptNo: 'PRC-REC-2026-087', date: '2026-10-21', source: 'College Van Transport Fee', studentName: 'Zainab Bibi', rollNo: 'PRC-OTT-019', category: 'Transport Fee', amount: 8500, paymentMethod: 'Cash Counter', bankName: 'Campus Cash Desk', status: 'Cleared', receivedBy: 'Transport In-Charge' },
-  { receiptNo: 'PRC-REC-2026-088', date: '2026-10-20', source: 'Tuition Fee — FSC Dental Term 1', studentName: 'Saad Rafique', rollNo: 'PRC-DNT-003', category: 'Tuition Fee', amount: 38000, paymentMethod: 'HBL Online', bankName: 'Habib Bank Ltd', status: 'Cleared', receivedBy: 'Accounts Officer' },
-  { receiptNo: 'PRC-REC-2026-089', date: '2026-10-19', source: 'Board Examination Registration Fee', studentName: 'Iqra Mumtaz', rollNo: 'PRC-OTT-007', category: 'Examination Fee', amount: 6500, paymentMethod: 'Cash Counter', bankName: 'Campus Cash Desk', status: 'Cleared', receivedBy: 'Examination Cell' },
-  { receiptNo: 'PRC-REC-2026-090', date: '2026-10-18', source: 'Tuition Fee — DPT Physical Therapy', studentName: 'Shahzaib Khan', rollNo: 'PRC-DPT-001', category: 'Tuition Fee', amount: 55000, paymentMethod: 'Bank Transfer (Meezan)', bankName: 'Meezan Bank Ltd', status: 'Cleared', receivedBy: 'Chief Accountant' }
-];
+export const dynamic = 'force-dynamic';
 
 export async function GET(req) {
   try {
+    const auth = await authorizeFeesRequest(req, 'reports');
+    if (auth.error) return auth.error;
+
     await connectDB();
+    await ensureFeesSystemBootstrapped();
 
     const { searchParams } = new URL(req.url);
     const category = searchParams.get('category');
     const paymentMethod = searchParams.get('paymentMethod');
-    const search = searchParams.get('search');
+    const search = (searchParams.get('search') || '').trim().toLowerCase();
 
-    let records = [...SAMPLE_INCOME];
+    const [feePayments, activeInvoices, otherIncomes] = await Promise.all([
+      FeePayment.find({ verificationStatus: 'Confirmed', isReversed: { $ne: true } }).sort({ date: -1 }).lean(),
+      FeesInvoice.find({ status: { $nin: ['Cancelled', 'Draft'] }, paid: { $gt: 0 } }).sort({ date: -1 }).lean(),
+      Income.find({ status: 'Received' }).sort({ date: -1 }).lean()
+    ]);
 
-    // Merge any live database FeePayment records if they exist
-    try {
-      const dbPayments = await FeePayment.find().sort({ date: -1 }).limit(20).lean();
-      if (dbPayments && dbPayments.length > 0) {
-        dbPayments.forEach((p, idx) => {
-          records.unshift({
-            receiptNo: `PRC-REC-DB-${idx + 101}`,
-            date: p.date ? new Date(p.date).toISOString().split('T')[0] : '2026-10-24',
-            source: `Fee Payment — ${p.studentName}`,
-            studentName: p.studentName,
-            rollNo: p.student ? String(p.student).slice(-6) : `PRC-FEE-${idx + 1}`,
-            category: 'Tuition Fee',
-            amount: p.netAmount || p.amount || 25000,
-            paymentMethod: p.paymentMethod || 'Cash Counter',
-            bankName: p.paymentMethod?.toLowerCase().includes('bank') ? 'Meezan Bank Ltd' : 'Campus Cash Desk',
-            status: 'Cleared',
-            receivedBy: 'Accounts Officer'
-          });
-        });
+    const trackedPaymentByInvoice = new Map();
+    const linkedIncomeIds = new Set();
+    const records = [];
+
+    for (const fp of feePayments) {
+      if (fp.incomeId) linkedIncomeIds.add(String(fp.incomeId));
+      if (Array.isArray(fp.allocations) && fp.allocations.length > 0) {
+        for (const a of fp.allocations) {
+          const k = String(a.invoiceId);
+          trackedPaymentByInvoice.set(k, fromPaisa(toPaisa(trackedPaymentByInvoice.get(k) || 0) + toPaisa(a.allocatedAmount)));
+        }
+      } else if (fp.invoiceId) {
+        const k = String(fp.invoiceId);
+        trackedPaymentByInvoice.set(k, fromPaisa(toPaisa(trackedPaymentByInvoice.get(k) || 0) + toPaisa(fp.netAmount || fp.amount)));
       }
-    } catch (_) {}
 
+      const d = parseFlexibleDate(fp.date || fp.createdAt);
+      records.push({
+        receiptNo: fp.receiptNo || `FP-${String(fp._id).slice(-6)}`,
+        date: d.toISOString().split('T')[0],
+        source: `Student Fee — ${fp.studentName || 'Student'}${fp.invoiceNo ? ` (${fp.invoiceNo})` : ''}`,
+        studentName: fp.studentName || 'Student',
+        rollNo: fp.admissionNo || '—',
+        category: 'Student Tuition & Academic Fees',
+        amount: roundMoney(fp.netAmount || fp.amount || 0),
+        paymentMethod: fp.paymentMethod || 'Cash',
+        bankName: fp.bankName || (String(fp.paymentMethod || '').toLowerCase() === 'cash' ? 'Campus Cash Desk' : 'College Bank Account'),
+        status: 'Confirmed',
+        receivedBy: fp.collectedByName || 'Accounts Officer'
+      });
+    }
+
+    // Legacy FeesInvoice.paid not yet represented in FeePayment (NO double counting!)
+    for (const inv of activeInvoices) {
+      const tracked = trackedPaymentByInvoice.get(String(inv._id)) || 0;
+      const legacyDiff = fromPaisa(Math.max(0, toPaisa(inv.paid || 0) - toPaisa(tracked)));
+      if (legacyDiff <= 0) continue;
+
+      const d = parseFlexibleDate(inv.date || inv.createdAt);
+      records.push({
+        receiptNo: inv.invoiceNo || inv.challanNo || `LEG-${String(inv._id).slice(-6)}`,
+        date: d.toISOString().split('T')[0],
+        source: `${inv.feeType || 'Tuition Fee'} — ${inv.student || 'Student'}`,
+        studentName: inv.student || 'Student',
+        rollNo: inv.admissionNo || inv.rollNo || '—',
+        category: 'Student Tuition & Academic Fees',
+        amount: legacyDiff,
+        paymentMethod: inv.paymentMethod || 'Cash',
+        bankName: String(inv.paymentMethod || '').toLowerCase().includes('bank') ? 'College Bank Account' : 'Campus Cash Desk',
+        status: 'Confirmed',
+        receivedBy: 'Legacy Counter'
+      });
+    }
+
+    // Non-fee misc Income entries from Accounts module (skipping auto-created fee incomes already mapped above)
+    for (const inc of otherIncomes) {
+      if (linkedIncomeIds.has(String(inc._id))) continue;
+      if (inc.categoryName === 'Student Tuition & Academic Fees' && feePayments.some(fp => fp.receiptNo === inc.receiptNo)) continue;
+      const d = parseFlexibleDate(inc.date || inc.createdAt);
+      records.push({
+        receiptNo: inc.receiptNo || `INC-${String(inc._id).slice(-6)}`,
+        date: d.toISOString().split('T')[0],
+        source: inc.title || 'General Income',
+        studentName: inc.payerName || 'Payer',
+        rollNo: inc.referenceNo || '—',
+        category: inc.categoryName || 'General Revenue',
+        amount: roundMoney(inc.amount || 0),
+        paymentMethod: inc.paymentMethod || 'Cash',
+        bankName: inc.bankAccountName || 'Campus Cash Desk',
+        status: inc.status || 'Received',
+        receivedBy: inc.createdByName || 'Accounts Officer'
+      });
+    }
+
+    let filtered = records.sort((a, b) => String(b.date).localeCompare(String(a.date)));
     if (category && category !== 'All') {
-      records = records.filter(r => r.category.toLowerCase().includes(category.toLowerCase()));
+      filtered = filtered.filter(r => String(r.category || '').toLowerCase().includes(category.toLowerCase()));
     }
-
     if (paymentMethod && paymentMethod !== 'All') {
-      records = records.filter(r => r.paymentMethod.toLowerCase().includes(paymentMethod.toLowerCase()));
+      filtered = filtered.filter(r => String(r.paymentMethod || '').toLowerCase().includes(paymentMethod.toLowerCase()));
     }
-
     if (search) {
-      const q = search.toLowerCase();
-      records = records.filter(r => 
-        r.source.toLowerCase().includes(q) ||
-        r.studentName.toLowerCase().includes(q) ||
-        r.receiptNo.toLowerCase().includes(q) ||
-        r.rollNo.toLowerCase().includes(q)
+      filtered = filtered.filter(r =>
+        String(r.source || '').toLowerCase().includes(search) ||
+        String(r.studentName || '').toLowerCase().includes(search) ||
+        String(r.receiptNo || '').toLowerCase().includes(search) ||
+        String(r.rollNo || '').toLowerCase().includes(search)
       );
     }
 
-    const totalIncome = records.reduce((sum, r) => sum + r.amount, 0);
-    const bankIncome = records.filter(r => !r.paymentMethod.toLowerCase().includes('cash')).reduce((sum, r) => sum + r.amount, 0);
-    const cashIncome = totalIncome - bankIncome;
+    const totalIncome = roundMoney(filtered.reduce((s, r) => fromPaisa(toPaisa(s) + toPaisa(r.amount)), 0));
+    const cashIncome = roundMoney(
+      filtered
+        .filter(r => String(r.paymentMethod || '').toLowerCase() === 'cash')
+        .reduce((s, r) => fromPaisa(toPaisa(s) + toPaisa(r.amount)), 0)
+    );
+    const bankIncome = fromPaisa(Math.max(0, toPaisa(totalIncome) - toPaisa(cashIncome)));
 
     return NextResponse.json({
       success: true,
@@ -76,12 +135,13 @@ export async function GET(req) {
         totalIncome,
         bankIncome,
         cashIncome,
-        totalReceipts: records.length,
-        avgTicket: records.length > 0 ? Math.round(totalIncome / records.length) : 0
+        totalReceipts: filtered.length,
+        avgTicket: filtered.length > 0 ? Math.round(totalIncome / filtered.length) : 0
       },
-      data: records
+      data: filtered
     });
   } catch (err) {
+    console.error('API /report/accounts/income GET error:', err);
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
   }
 }

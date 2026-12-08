@@ -1,203 +1,181 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { FeesInvoice, BankPayment, Staff } from '@/lib/models';
-import { ensureStaffRosterSeeded } from '@/lib/reportsSeed.service';
+import { FeesInvoice, FeePayment, Income, Expense, Payroll } from '@/lib/models';
+import {
+  authorizeFeesRequest,
+  ensureFeesSystemBootstrapped,
+  fromPaisa,
+  parseFlexibleDate,
+  roundMoney,
+  toPaisa
+} from '@/lib/feesEngine';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req) {
   try {
+    const auth = await authorizeFeesRequest(req, 'reports');
+    if (auth.error) return auth.error;
+
     await connectDB();
-    await ensureStaffRosterSeeded();
+    await ensureFeesSystemBootstrapped();
 
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get('search')?.toLowerCase() || '';
-    const typeFilter = searchParams.get('type') || ''; // 'Credit' | 'Debit' | 'All'
+    const search = (searchParams.get('search') || '').trim().toLowerCase();
+    const typeFilter = searchParams.get('type') || 'All'; // 'Credit' | 'Debit' | 'All'
     const dateFrom = searchParams.get('dateFrom') || '';
     const dateTo = searchParams.get('dateTo') || '';
 
-    // 1. Fetch real student fee invoices (Credits/Incomes)
-    const invoices = await FeesInvoice.find().sort({ createdAt: -1 }).limit(100).lean();
-
-    // 2. Fetch bank payments
-    const bankPayments = await BankPayment.find().sort({ date: -1 }).limit(50).lean();
-
-    // 3. Fetch staff for payroll debits
-    const staffList = await Staff.find({ status: 'Active' }).limit(10).lean();
+    const [feePayments, activeInvoices, otherIncomes, expenses, payrolls] = await Promise.all([
+      FeePayment.find({ verificationStatus: 'Confirmed', isReversed: { $ne: true } }).sort({ date: -1 }).lean(),
+      FeesInvoice.find({ status: { $nin: ['Cancelled', 'Draft'] }, paid: { $gt: 0 } }).sort({ date: -1 }).lean(),
+      Income.find({ status: 'Received' }).sort({ date: -1 }).lean(),
+      Expense.find({ status: { $ne: 'Cancelled' } }).sort({ date: -1 }).lean(),
+      Payroll.find({ status: 'Paid' }).sort({ payDate: -1 }).lean()
+    ]);
 
     const transactions = [];
+    const trackedByInv = new Map();
+    const linkedIncomeIds = new Set();
 
-    // Map fee invoices as Credit inflows
-    invoices.forEach((inv, i) => {
-      const amt = Number(inv.paid || inv.amount || 12000);
+    // 1. Confirmed FeePayments (Credits)
+    for (const fp of feePayments) {
+      if (fp.incomeId) linkedIncomeIds.add(String(fp.incomeId));
+      if (Array.isArray(fp.allocations) && fp.allocations.length > 0) {
+        for (const a of fp.allocations) {
+          const k = String(a.invoiceId);
+          trackedByInv.set(k, fromPaisa(toPaisa(trackedByInv.get(k) || 0) + toPaisa(a.allocatedAmount)));
+        }
+      } else if (fp.invoiceId) {
+        const k = String(fp.invoiceId);
+        trackedByInv.set(k, fromPaisa(toPaisa(trackedByInv.get(k) || 0) + toPaisa(fp.netAmount || fp.amount)));
+      }
+
+      const d = parseFlexibleDate(fp.date || fp.createdAt);
+      transactions.push({
+        _id: `fp-${fp._id}`,
+        txId: fp.receiptNo || `FP-${String(fp._id).slice(-6).toUpperCase()}`,
+        date: d.toISOString().slice(0, 10),
+        head: 'Confirmed Student Fee Collection',
+        entityName: fp.studentName || 'Student',
+        type: 'Credit',
+        amount: roundMoney(fp.netAmount || fp.amount || 0),
+        paymentMethod: fp.paymentMethod || 'Cash',
+        reference: fp.transactionRef || fp.receiptNo || 'Receipt',
+        status: 'Completed',
+        description: `Admission ${fp.admissionNo || 'N/A'} — Invoice(s): ${fp.invoiceNo || 'Account'}`
+      });
+    }
+
+    // 2. Legacy historical invoice paid amounts not yet covered by FeePayment (NO double counting BankPayment!)
+    for (const inv of activeInvoices) {
+      const tracked = trackedByInv.get(String(inv._id)) || 0;
+      const legacyDiff = fromPaisa(Math.max(0, toPaisa(inv.paid || 0) - toPaisa(tracked)));
+      if (legacyDiff <= 0) continue;
+
+      const d = parseFlexibleDate(inv.date || inv.createdAt);
       transactions.push({
         _id: `inv-${inv._id}`,
-        txId: `TXN-CR-${new Date(inv.createdAt || Date.now()).getFullYear()}-${String(i + 1).padStart(4, '0')}`,
-        date: inv.date ? new Date(inv.date).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
-        head: `Student Fee Collection (${inv.className || 'College Program'} - Sec ${inv.section || 'A'})`,
-        entityName: inv.student || inv.studentName || 'Student Payment',
+        txId: inv.invoiceNo || inv.challanNo || `LEG-${String(inv._id).slice(-6).toUpperCase()}`,
+        date: d.toISOString().slice(0, 10),
+        head: `Student Fee Collection (${inv.className || 'Program'})`,
+        entityName: inv.student || 'Student',
         type: 'Credit',
-        amount: amt,
-        paymentMethod: inv.paymentMethod || 'Bank / Cash',
-        reference: inv.invoiceNo || inv.challanNo || `CHL-${1000 + i}`,
-        status: inv.status === 'Unpaid' ? 'Pending' : 'Completed',
-        description: `Tuition & Term Fee for student admission ${inv.admissionNo || 'N/A'}`
-      });
-    });
-
-    // Map bank payments
-    bankPayments.forEach((bp, i) => {
-      transactions.push({
-        _id: `bp-${bp._id}`,
-        txId: `TXN-BNK-${new Date(bp.date || Date.now()).getFullYear()}-${String(i + 1).padStart(4, '0')}`,
-        date: bp.date ? new Date(bp.date).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
-        head: `Bank Direct Fee Deposit (${bp.bankName || 'HBL'})`,
-        entityName: bp.studentName || 'Student Direct Deposit',
-        type: 'Credit',
-        amount: Number(bp.amount || 15000),
-        paymentMethod: 'Bank Deposit',
-        reference: bp.transactionId || `TXN-DEP-${2000 + i}`,
-        status: bp.status || 'Approved',
-        description: bp.note || 'Direct counter bank challan submission'
-      });
-    });
-
-    // Add baseline operating expenses & payroll debits
-    const operationalDebits = [
-      {
-        head: 'Staff Monthly Payroll Disbursement',
-        entityName: 'College Faculty & Administrative Staff',
-        amount: 840000,
-        paymentMethod: 'Bank Transfer (Meezan / HBL)',
-        reference: 'PAY-DISB-2026-10',
-        date: '2026-10-05',
-        description: 'Disbursement of faculty and staff salaries for the month of October'
-      },
-      {
-        head: 'Laboratory Consumables & Surgical Kits',
-        entityName: 'Al-Haramain Medical Instruments Lahore',
-        amount: 85000,
-        paymentMethod: 'Crossed Cheque',
-        reference: 'CHQ-778901',
-        date: '2026-10-08',
-        description: 'OTT Operation Theater & Microbiology practical lab supplies'
-      },
-      {
-        head: 'Campus High-Speed Fiber Internet & IT Infrastructure',
-        entityName: 'PTCL Enterprise Services',
-        amount: 28500,
-        paymentMethod: 'Online Bank Transfer',
-        reference: 'BILL-PTCL-9081',
-        date: '2026-10-10',
-        description: 'Campus 100Mbps dedicated fiber lease line for LMS and Labs'
-      },
-      {
-        head: 'Campus Electricity & Power Utilities',
-        entityName: 'LESCO Electricity Distribution',
-        amount: 145000,
-        paymentMethod: 'Direct Debit',
-        reference: 'LESCO-661298',
-        date: '2026-10-12',
-        description: 'Monthly electricity tariff for main academic campus building'
-      },
-      {
-        head: 'Library Medical Textbooks & Journals Acquisition',
-        entityName: 'Caravan Book House Lahore',
-        amount: 42000,
-        paymentMethod: 'Bank Transfer',
-        reference: 'INV-BK-2026-44',
-        date: '2026-10-14',
-        description: 'Latest edition nursing and clinical pathology reference volumes'
-      }
-    ];
-
-    operationalDebits.forEach((deb, idx) => {
-      transactions.push({
-        _id: `deb-${idx + 1}`,
-        txId: `TXN-DR-2026-${String(idx + 1).padStart(4, '0')}`,
-        date: deb.date,
-        head: deb.head,
-        entityName: deb.entityName,
-        type: 'Debit',
-        amount: deb.amount,
-        paymentMethod: deb.paymentMethod,
-        reference: deb.reference,
+        amount: legacyDiff,
+        paymentMethod: inv.paymentMethod || 'Cash',
+        reference: inv.invoiceNo || inv.challanNo || 'LEGACY',
         status: 'Completed',
-        description: deb.description
-      });
-    });
-
-    // Add baseline tuition fee credit transactions if DB invoices are small
-    if (invoices.length < 5) {
-      const extraCredits = [
-        { head: 'Tuition Fee Collection — BS Psychology (Semester 1)', entityName: 'Muhammad Hamza', amount: 48000, ref: 'CHL-2601' },
-        { head: 'Tuition Fee Collection — F.Sc Operation Theater', entityName: 'Ali Raza', amount: 35000, ref: 'CHL-2602' },
-        { head: 'Tuition Fee Collection — F.Sc Nursing & Health', entityName: 'Zainab Fatima', amount: 38000, ref: 'CHL-2603' },
-        { head: 'Tuition Fee Collection — BS Radiology & Imaging', entityName: 'Usman Tariq', amount: 52000, ref: 'CHL-2604' },
-        { head: 'Admission & Registration Processing Fee', entityName: 'Bilal Ahmad', amount: 25000, ref: 'CHL-2605' }
-      ];
-
-      extraCredits.forEach((ec, idx) => {
-        transactions.push({
-          _id: `ec-${idx + 1}`,
-          txId: `TXN-CR-2026-${String(100 + idx).padStart(4, '0')}`,
-          date: '2026-10-15',
-          head: ec.head,
-          entityName: ec.entityName,
-          type: 'Credit',
-          amount: ec.amount,
-          paymentMethod: 'Bank Challan (HBL)',
-          reference: ec.ref,
-          status: 'Completed',
-          description: 'Semester tuition and institutional registration fees'
-        });
+        description: `${inv.feeType || 'Tuition Fee'} — Admission ${inv.admissionNo || 'N/A'}`
       });
     }
 
-    // Sort by date descending
-    transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+    // 3. Other Account Incomes (skipping fee auto-sync entries)
+    for (const inc of otherIncomes) {
+      if (linkedIncomeIds.has(String(inc._id))) continue;
+      if (inc.categoryName === 'Student Tuition & Academic Fees' && feePayments.some(fp => fp.receiptNo === inc.receiptNo)) continue;
+      const d = parseFlexibleDate(inc.date || inc.createdAt);
+      transactions.push({
+        _id: `inc-${inc._id}`,
+        txId: inc.receiptNo || `INC-${String(inc._id).slice(-6).toUpperCase()}`,
+        date: d.toISOString().slice(0, 10),
+        head: inc.title || 'Income Entry',
+        entityName: inc.payerName || inc.categoryName || 'Payer',
+        type: 'Credit',
+        amount: roundMoney(inc.amount || 0),
+        paymentMethod: inc.paymentMethod || 'Cash',
+        reference: inc.referenceNo || inc.receiptNo || 'INC',
+        status: 'Completed',
+        description: inc.description || inc.categoryName || 'Accounts Income'
+      });
+    }
 
-    // Filter by type if provided
-    let filtered = transactions;
-    if (typeFilter && typeFilter !== 'All') {
+    // 4. Real Expenses (Debits)
+    for (const exp of expenses) {
+      const d = parseFlexibleDate(exp.date || exp.createdAt);
+      transactions.push({
+        _id: `exp-${exp._id}`,
+        txId: exp.voucherNo || `EXP-${String(exp._id).slice(-6).toUpperCase()}`,
+        date: d.toISOString().slice(0, 10),
+        head: exp.title || 'Operational Expense',
+        entityName: exp.payeeName || exp.categoryName || 'Vendor',
+        type: 'Debit',
+        amount: roundMoney(exp.amount || 0),
+        paymentMethod: exp.paymentMethod || 'Cash',
+        reference: exp.referenceNo || exp.voucherNo || 'EXP',
+        status: exp.status || 'Paid',
+        description: exp.description || exp.categoryName || 'Expense Disbursement'
+      });
+    }
+
+    // 5. Real Paid Payrolls (Debits)
+    for (const pay of payrolls) {
+      const d = parseFlexibleDate(pay.payDate || pay.paymentDate || pay.createdAt);
+      transactions.push({
+        _id: `pay-${pay._id}`,
+        txId: `SAL-${String(pay._id).slice(-6).toUpperCase()}`,
+        date: d.toISOString().slice(0, 10),
+        head: `Staff Salary — ${pay.month || ''} ${pay.year || ''}`.trim(),
+        entityName: pay.staffName || 'Staff Member',
+        type: 'Debit',
+        amount: roundMoney(pay.netSalary || pay.basicSalary || 0),
+        paymentMethod: pay.paymentMethod || 'Bank Transfer',
+        reference: pay.employeeId || 'PAYROLL',
+        status: 'Paid',
+        description: pay.designation || 'Payroll Disbursement'
+      });
+    }
+
+    let filtered = transactions.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    if (typeFilter && typeFilter !== 'All' && typeFilter !== 'ALL') {
       filtered = filtered.filter(t => t.type.toLowerCase() === typeFilter.toLowerCase());
     }
-
-    // Filter by search query
+    if (dateFrom) filtered = filtered.filter(t => t.date >= dateFrom);
+    if (dateTo) filtered = filtered.filter(t => t.date <= dateTo);
     if (search) {
-      filtered = filtered.filter(t => 
-        t.head.toLowerCase().includes(search) ||
-        t.entityName.toLowerCase().includes(search) ||
-        t.txId.toLowerCase().includes(search) ||
-        t.reference.toLowerCase().includes(search) ||
-        t.paymentMethod.toLowerCase().includes(search)
+      filtered = filtered.filter(t =>
+        String(t.head || '').toLowerCase().includes(search) ||
+        String(t.entityName || '').toLowerCase().includes(search) ||
+        String(t.txId || '').toLowerCase().includes(search) ||
+        String(t.reference || '').toLowerCase().includes(search)
       );
     }
 
-    // Filter by date range
-    if (dateFrom) {
-      filtered = filtered.filter(t => t.date >= dateFrom);
-    }
-    if (dateTo) {
-      filtered = filtered.filter(t => t.date <= dateTo);
-    }
-
-    // Financial metrics
-    const totalCredit = filtered.filter(t => t.type === 'Credit').reduce((acc, t) => acc + t.amount, 0);
-    const totalDebit = filtered.filter(t => t.type === 'Debit').reduce((acc, t) => acc + t.amount, 0);
-    const netBalance = totalCredit - totalDebit;
+    const totalCredits = roundMoney(filtered.filter(t => t.type === 'Credit').reduce((s, t) => fromPaisa(toPaisa(s) + toPaisa(t.amount)), 0));
+    const totalDebits = roundMoney(filtered.filter(t => t.type === 'Debit').reduce((s, t) => fromPaisa(toPaisa(s) + toPaisa(t.amount)), 0));
+    const netBalance = fromPaisa(toPaisa(totalCredits) - toPaisa(totalDebits));
 
     return NextResponse.json({
       success: true,
       metrics: {
-        totalTransactions: filtered.length,
-        totalCredit,
-        totalDebit,
-        netBalance
+        totalCredits,
+        totalDebits,
+        netBalance,
+        count: filtered.length
       },
       data: filtered
     });
-
   } catch (err) {
-    console.error('Accounts Transaction API Error:', err);
+    console.error('API /report/accounts/transaction GET error:', err);
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
   }
 }

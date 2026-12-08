@@ -22,6 +22,7 @@ import {
   PROGRAM_DURATION_OPTIONS
 } from '@/lib/academicUtils';
 import StudentAvatar from '@/components/student/StudentAvatar';
+import StudentFeesProfileSection from '@/components/fees/StudentFeesProfileSection';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const getInitials = (student) => {
@@ -877,6 +878,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0
           )}
         </div>
       )}
+
+      {/* Authoritative Student Fees Summary, Receipts & Financial Ledger */}
+      <StudentFeesProfileSection studentId={student._id} admissionNo={student.admissionNo} />
 
     </div>
   );

@@ -1,29 +1,43 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { FeesInvoice, BankPayment, FeePayment, Expense, Payroll, Student, Staff } from '@/lib/models';
+import { FeesInvoice, FeePayment, Expense, Payroll, Student, Staff } from '@/lib/models';
+import {
+  authorizeFeesRequest,
+  computeInvoiceTotals,
+  ensureFeesSystemBootstrapped,
+  fromPaisa,
+  parseFlexibleDate,
+  roundMoney,
+  toPaisa
+} from '@/lib/feesEngine';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req) {
   try {
+    const auth = await authorizeFeesRequest(req, 'reports');
+    if (auth.error) return auth.error;
+
     await connectDB();
+    await ensureFeesSystemBootstrapped();
+
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type') || 'daily';
     const startDateParam = searchParams.get('startDate');
     const endDateParam = searchParams.get('endDate');
-    const monthParam = searchParams.get('month'); // e.g. "2026-11"
+    const monthParam = searchParams.get('month');
     const yearParam = searchParams.get('year') || String(new Date().getFullYear());
 
     const now = new Date();
-    let startDate = new Date();
-    let endDate = new Date();
+    let startDate = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+    let endDate = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
 
     if (type === 'daily') {
-      const targetDate = startDateParam ? new Date(startDateParam) : now;
-      startDate = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 0, 0, 0, 0);
-      endDate = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
+      const target = startDateParam ? parseFlexibleDate(startDateParam, now) : now;
+      startDate = new Date(target.getFullYear(), target.getMonth(), target.getDate(), 0, 0, 0, 0);
+      endDate = new Date(target.getFullYear(), target.getMonth(), target.getDate(), 23, 59, 59, 999);
     } else if (type === 'weekly') {
-      const d = startDateParam ? new Date(startDateParam) : now;
+      const d = startDateParam ? parseFlexibleDate(startDateParam, now) : now;
       const day = d.getDay();
       const diffToMon = d.getDate() - day + (day === 0 ? -6 : 1);
       startDate = new Date(d.getFullYear(), d.getMonth(), diffToMon, 0, 0, 0, 0);
@@ -46,46 +60,43 @@ export async function GET(req) {
       startDate = new Date(y, 0, 1, 0, 0, 0, 0);
       endDate = new Date(y, 11, 31, 23, 59, 59, 999);
     } else if (startDateParam && endDateParam) {
-      startDate = new Date(startDateParam);
-      endDate = new Date(endDateParam);
+      startDate = parseFlexibleDate(startDateParam, startDate);
+      endDate = parseFlexibleDate(endDateParam, endDate);
       endDate.setHours(23, 59, 59, 999);
-    } else {
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      endDate = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
     }
 
-    // Parallel fetch from all financial models
-    const [
-      invoices,
-      bankPayments,
-      feePayments,
-      expenses,
-      payrolls,
-      students,
-      staffMembers
-    ] = await Promise.all([
-      FeesInvoice.find().sort({ createdAt: -1 }).lean(),
-      BankPayment.find().sort({ createdAt: -1 }).lean(),
-      FeePayment.find().sort({ createdAt: -1 }).lean(),
-      Expense.find().sort({ createdAt: -1 }).lean(),
-      Payroll.find().sort({ createdAt: -1 }).lean(),
-      Student.find().select('name firstName lastName rollNo admissionNo class section fee').lean(),
-      Staff.find().select('name employeeId designation department basicSalary').lean()
+    const [invoices, feePayments, expenses, payrolls, students, staffMembers] = await Promise.all([
+      FeesInvoice.find({ status: { $nin: ['Cancelled', 'Draft'] } }).sort({ createdAt: -1 }).lean(),
+      FeePayment.find({ verificationStatus: 'Confirmed', isReversed: { $ne: true } }).sort({ date: -1 }).lean(),
+      Expense.find({ status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).lean(),
+      Payroll.find({ status: 'Paid' }).sort({ createdAt: -1 }).lean(),
+      Student.find({}).select('firstName lastName fullName rollNo admissionNo className section').lean(),
+      Staff.find({}).select('name employeeId designation department basicSalary').lean()
     ]);
 
-    // Build unified collection list in date range
     const collectionsInRange = [];
     let totalFeeCollection = 0;
+    const trackedByInv = new Map();
 
-    feePayments.forEach(fp => {
-      const d = new Date(fp.date || fp.createdAt);
+    for (const fp of feePayments) {
+      if (Array.isArray(fp.allocations) && fp.allocations.length > 0) {
+        for (const a of fp.allocations) {
+          const k = String(a.invoiceId);
+          trackedByInv.set(k, fromPaisa(toPaisa(trackedByInv.get(k) || 0) + toPaisa(a.allocatedAmount)));
+        }
+      } else if (fp.invoiceId) {
+        const k = String(fp.invoiceId);
+        trackedByInv.set(k, fromPaisa(toPaisa(trackedByInv.get(k) || 0) + toPaisa(fp.netAmount || fp.amount)));
+      }
+
+      const d = parseFlexibleDate(fp.date || fp.createdAt);
       if (d >= startDate && d <= endDate) {
-        const amt = Number(fp.netAmount ?? fp.amount) || 0;
-        totalFeeCollection += amt;
+        const amt = roundMoney(fp.netAmount ?? fp.amount);
+        totalFeeCollection = fromPaisa(toPaisa(totalFeeCollection) + toPaisa(amt));
         collectionsInRange.push({
           id: fp._id.toString(),
-          type: 'Fee Payment',
-          reference: fp.note || 'Cash Desk',
+          type: 'Official Receipt',
+          reference: fp.receiptNo || fp.transactionRef || 'Cash Desk',
           name: fp.studentName,
           amount: amt,
           method: fp.paymentMethod || 'Cash',
@@ -93,65 +104,64 @@ export async function GET(req) {
           status: 'Paid'
         });
       }
-    });
+    }
 
-    bankPayments.forEach(bp => {
-      if (bp.status === 'Approved') {
-        const d = new Date(bp.date || bp.createdAt);
-        if (d >= startDate && d <= endDate) {
-          const amt = Number(bp.amount) || 0;
-          totalFeeCollection += amt;
-          collectionsInRange.push({
-            id: bp._id.toString(),
-            type: 'Bank Payment',
-            reference: bp.transactionId || bp.bankName || 'Bank',
-            name: bp.studentName,
-            amount: amt,
-            method: bp.bankName || 'Bank Transfer',
-            date: d,
-            status: 'Approved'
-          });
-        }
+    // Legacy invoices not in FeePayment (NO double counting BankPayments!)
+    for (const inv of invoices) {
+      const tracked = trackedByInv.get(String(inv._id)) || 0;
+      const legacyDiff = fromPaisa(Math.max(0, toPaisa(inv.paid || 0) - toPaisa(tracked)));
+      if (legacyDiff <= 0) continue;
+
+      const d = parseFlexibleDate(inv.date || inv.createdAt);
+      if (d >= startDate && d <= endDate) {
+        totalFeeCollection = fromPaisa(toPaisa(totalFeeCollection) + toPaisa(legacyDiff));
+        collectionsInRange.push({
+          id: `leg-${inv._id}`,
+          type: 'Fee Invoice',
+          reference: inv.invoiceNo || inv.challanNo || 'Legacy',
+          name: inv.student,
+          amount: legacyDiff,
+          method: inv.paymentMethod || 'Cash',
+          date: d,
+          status: 'Paid'
+        });
       }
-    });
+    }
 
-    // Expenses in range
     const expensesInRange = [];
     let totalExpenses = 0;
     const categoryTotals = {};
-
-    expenses.forEach(e => {
-      const d = new Date(e.date || e.createdAt);
+    for (const e of expenses) {
+      const d = parseFlexibleDate(e.date || e.createdAt);
       if (d >= startDate && d <= endDate) {
-        const amt = Number(e.amount) || 0;
-        totalExpenses += amt;
-        const cat = e.category || 'General';
-        categoryTotals[cat] = (categoryTotals[cat] || 0) + amt;
+        const amt = roundMoney(e.amount);
+        totalExpenses = fromPaisa(toPaisa(totalExpenses) + toPaisa(amt));
+        const cat = e.categoryName || e.category || 'General';
+        categoryTotals[cat] = fromPaisa(toPaisa(categoryTotals[cat] || 0) + toPaisa(amt));
         expensesInRange.push({
           id: e._id.toString(),
-          title: e.title || e.name || 'Expense',
+          title: e.title || 'Expense',
           category: cat,
-          vendor: e.vendor || e.recipient || 'N/A',
+          vendor: e.payeeName || e.vendor || 'N/A',
           amount: amt,
           method: e.paymentMethod || 'Cash',
-          invoiceNo: e.invoiceNo || 'N/A',
+          invoiceNo: e.voucherNo || e.referenceNo || 'N/A',
           date: d
         });
       }
-    });
+    }
 
-    // Salaries in range
     const salariesInRange = [];
     let totalSalaryPaid = 0;
-    payrolls.forEach(p => {
-      const d = new Date(p.paymentDate || p.createdAt);
+    for (const p of payrolls) {
+      const d = parseFlexibleDate(p.payDate || p.paymentDate || p.createdAt);
       if (d >= startDate && d <= endDate) {
-        const amt = Number(p.netSalary ?? p.amount) || 0;
-        totalSalaryPaid += amt;
+        const amt = roundMoney(p.netSalary ?? p.basicSalary);
+        totalSalaryPaid = fromPaisa(toPaisa(totalSalaryPaid) + toPaisa(amt));
         salariesInRange.push({
           id: p._id.toString(),
-          employeeId: p.staffId || p.employeeId || 'N/A',
-          name: p.staffName || p.name || 'Staff Member',
+          employeeId: p.employeeId || 'N/A',
+          name: p.staffName || 'Staff Member',
           month: p.month || 'Current',
           year: p.year || yearParam,
           amount: amt,
@@ -160,15 +170,14 @@ export async function GET(req) {
           status: p.status || 'Paid'
         });
       }
-    });
+    }
 
-    // Outstanding fees
     const outstandingList = [];
     let totalOutstanding = 0;
-    invoices.forEach(inv => {
-      const bal = Number(inv.balance) || 0;
-      if (bal > 0 && inv.status !== 'Paid') {
-        totalOutstanding += bal;
+    for (const inv of invoices) {
+      const t = computeInvoiceTotals(inv);
+      if (t.balance > 0) {
+        totalOutstanding = fromPaisa(toPaisa(totalOutstanding) + toPaisa(t.balance));
         outstandingList.push({
           id: inv._id.toString(),
           invoiceNo: inv.invoiceNo || inv.challanNo,
@@ -176,44 +185,40 @@ export async function GET(req) {
           admissionNo: inv.admissionNo,
           className: inv.className,
           section: inv.section,
-          totalAmount: Number(inv.amount) || 0,
-          paidAmount: Number(inv.paid) || 0,
-          balance: bal,
+          totalAmount: t.netPayable,
+          paidAmount: t.paid,
+          balance: t.balance,
           dueDate: inv.dueDate,
-          isOverdue: inv.dueDate ? new Date(inv.dueDate) < now : false,
-          status: inv.status
+          isOverdue: t.status === 'Overdue',
+          status: t.status
         });
       }
-    });
+    }
 
-    const netIncome = totalFeeCollection - (totalExpenses + totalSalaryPaid);
+    const netIncome = fromPaisa(toPaisa(totalFeeCollection) - toPaisa(totalExpenses) - toPaisa(totalSalaryPaid));
 
     return NextResponse.json({
       success: true,
       reportType: type,
-      period: {
-        startDate,
-        endDate,
-        year: yearParam,
-        month: monthParam
-      },
+      period: { startDate, endDate },
       summary: {
         totalFeeCollection,
         totalExpenses,
         totalSalaryPaid,
-        totalOutflow: totalExpenses + totalSalaryPaid,
-        netIncome,
         totalOutstanding,
-        collectionsCount: collectionsInRange.length,
-        expensesCount: expensesInRange.length,
-        salariesCount: salariesInRange.length,
-        outstandingCount: outstandingList.length
+        netIncome,
+        collectionCount: collectionsInRange.length,
+        expenseCount: expensesInRange.length,
+        salaryCount: salariesInRange.length,
+        outstandingCount: outstandingList.length,
+        totalStudents: students.length,
+        totalStaff: staffMembers.length
       },
-      collections: collectionsInRange,
-      expenses: expensesInRange,
-      salaries: salariesInRange,
-      outstanding: outstandingList,
-      categoryBreakdown: Object.entries(categoryTotals).map(([name, value]) => ({ name, value }))
+      collectionsInRange,
+      expensesInRange,
+      salariesInRange,
+      outstandingList,
+      categoryBreakdown: Object.entries(categoryTotals).map(([category, amount]) => ({ category, amount }))
     });
   } catch (error) {
     console.error('API /accountant/reports error:', error);

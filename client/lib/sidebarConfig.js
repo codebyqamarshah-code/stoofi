@@ -1,3 +1,4 @@
+import { isRouteAllowed } from './routeProtection.js';
 import { 
   LayoutDashboard,
   FlaskConical,
@@ -318,6 +319,8 @@ export const DEFAULT_MENU_STRUCTURE = [
           { id: 'sub-fees-collection', name: 'Fees Collection', href: '/dashboard/fees/collection', iconName: 'Banknote', visible: true },
           { id: 'sub-fees-grp', name: 'Fees Group', href: '/dashboard/fees/group', iconName: 'Layers', visible: true },
           { id: 'sub-fees-type', name: 'Fees Type', href: '/dashboard/fees/type', iconName: 'Tag', visible: true },
+          { id: 'sub-fees-struct', name: 'Fee Structures', href: '/dashboard/fees/structure', iconName: 'SlidersHorizontal', visible: true },
+          { id: 'sub-fees-assign', name: 'Student Assignments', href: '/dashboard/fees/assignments', iconName: 'Users', visible: true },
           { id: 'sub-fees-inv', name: 'Fees Invoice', href: '/dashboard/fees/invoice', iconName: 'FileText', visible: true },
           { id: 'sub-fees-bank', name: 'Bank Payment', href: '/dashboard/fees/bank-payment', iconName: 'Building', visible: true },
           { id: 'sub-fees-carry', name: 'Fees Carry Forward', href: '/dashboard/fees/carry-forward', iconName: 'ArrowRightLeft', visible: true },
@@ -1363,7 +1366,92 @@ export const ACCOUNTANT_MENU_STRUCTURE = [
   }
 ];
 
-export const STORAGE_KEY = 'stoofi_custom_sidebar_v11';
+export const CASHIER_MENU_STRUCTURE = [
+  {
+    id: 'grp-cashier-main',
+    groupTitle: 'CASHIER COUNTER',
+    visible: true,
+    items: [
+      { id: 'cash-dash', name: 'Dashboard', href: '/dashboard', iconName: 'LayoutDashboard', visible: true },
+      {
+        id: 'cash-fees',
+        name: 'Fees Counter',
+        iconName: 'Wallet',
+        hasSubmenu: true,
+        visible: true,
+        subItems: [
+          { id: 'cash-fees-hub', name: 'Fees Overview', href: '/dashboard/fees', iconName: 'PieChart', visible: true },
+          { id: 'cash-fees-collect', name: 'Collect Fees & Receipts', href: '/dashboard/fees/collection', iconName: 'Banknote', visible: true },
+          { id: 'cash-fees-report', name: 'Collection Report', href: '/dashboard/report/fees/payment', iconName: 'FileSpreadsheet', visible: true },
+        ]
+      },
+      { id: 'cash-students', name: 'Student Fee Lookup', href: '/dashboard/students', iconName: 'Users', visible: true },
+      { id: 'cash-profile', name: 'My Profile', href: '/dashboard/profile', iconName: 'User', visible: true },
+    ]
+  }
+];
+
+export const FINANCE_MANAGER_MENU_STRUCTURE = [
+  {
+    id: 'grp-fin-main',
+    groupTitle: 'FINANCE MANAGEMENT',
+    visible: true,
+    items: [
+      { id: 'fin-dash', name: 'Dashboard', href: '/dashboard', iconName: 'LayoutDashboard', visible: true },
+      {
+        id: 'fin-fees',
+        name: 'Fees Administration',
+        iconName: 'Wallet',
+        hasSubmenu: true,
+        visible: true,
+        subItems: [
+          { id: 'fin-fees-hub', name: 'Fees Overview', href: '/dashboard/fees', iconName: 'PieChart', visible: true },
+          { id: 'fin-fees-collect', name: 'Fees Collection', href: '/dashboard/fees/collection', iconName: 'Banknote', visible: true },
+          { id: 'fin-fees-grp', name: 'Fees Group', href: '/dashboard/fees/group', iconName: 'Layers', visible: true },
+          { id: 'fin-fees-type', name: 'Fees Type', href: '/dashboard/fees/type', iconName: 'Tag', visible: true },
+          { id: 'fin-fees-struct', name: 'Fee Structures', href: '/dashboard/fees/structure', iconName: 'SlidersHorizontal', visible: true },
+          { id: 'fin-fees-assign', name: 'Student Assignments', href: '/dashboard/fees/assignments', iconName: 'Users', visible: true },
+          { id: 'fin-fees-inv', name: 'Fees Invoice', href: '/dashboard/fees/invoice', iconName: 'FileText', visible: true },
+          { id: 'fin-fees-bank', name: 'Bank Payment', href: '/dashboard/fees/bank-payment', iconName: 'Building', visible: true },
+          { id: 'fin-fees-carry', name: 'Fees Carry Forward', href: '/dashboard/fees/carry-forward', iconName: 'ArrowRightLeft', visible: true },
+        ]
+      },
+      {
+        id: 'fin-reports',
+        name: 'Financial Reports',
+        iconName: 'BarChart2',
+        hasSubmenu: true,
+        visible: true,
+        subItems: [
+          { id: 'fin-rep-hub', name: 'Fees Reports Center', href: '/dashboard/report/fees', iconName: 'PieChart', visible: true },
+          { id: 'fin-rep-pay', name: 'Collection Register', href: '/dashboard/report/fees/payment', iconName: 'FileSpreadsheet', visible: true },
+          { id: 'fin-rep-due', name: 'Defaulters & Dues', href: '/dashboard/report/fees/due', iconName: 'ShieldAlert', visible: true },
+          { id: 'fin-rep-bal', name: 'Student Balances', href: '/dashboard/report/fees/balance', iconName: 'DollarSign', visible: true },
+          { id: 'fin-rep-inc', name: 'Accounts Income Report', href: '/dashboard/report/accounts/income', iconName: 'TrendingUp', visible: true },
+          { id: 'fin-rep-pl', name: 'Profit & Loss Statement', href: '/dashboard/report/accounts/profit-loss', iconName: 'FileCheck', visible: true },
+          { id: 'fin-rep-txn', name: 'Account Transactions', href: '/dashboard/report/accounts/transaction', iconName: 'ArrowRightLeft', visible: true },
+        ]
+      },
+      { id: 'fin-stu', name: 'Students Directory', href: '/dashboard/students', iconName: 'Users', visible: true },
+      { id: 'fin-profile', name: 'My Profile', href: '/dashboard/profile', iconName: 'User', visible: true },
+    ]
+  }
+];
+
+export const MINIMAL_FALLBACK_MENU_STRUCTURE = [
+  {
+    id: 'grp-minimal-main',
+    groupTitle: 'PORTAL',
+    visible: true,
+    items: [
+      { id: 'min-dash', name: 'Dashboard', href: '/dashboard', iconName: 'LayoutDashboard', visible: true },
+      { id: 'min-profile', name: 'My Profile', href: '/dashboard/profile', iconName: 'User', visible: true },
+    ]
+  }
+];
+
+export const STORAGE_KEY = 'stoofi_custom_sidebar_v12';
+const LEGACY_STORAGE_KEYS = ['stoofi_custom_sidebar_v11'];
 
 // Keep Admin Setup as the last entry of Admin Section in saved layouts.
 function moveAdminSetupToEnd(menu) {
@@ -1381,81 +1469,116 @@ function moveAdminSetupToEnd(menu) {
   return menu;
 }
 
-export function getStoredSidebar(role = 'Super Admin') {
-  let defaultForRole = DEFAULT_MENU_STRUCTURE;
-  if (role === 'Student') defaultForRole = STUDENT_MENU_STRUCTURE;
-  else if (role === 'Teacher') defaultForRole = TEACHER_MENU_STRUCTURE;
-  else if (role === 'Accountant') defaultForRole = ACCOUNTANT_MENU_STRUCTURE;
+function getCanonicalSidebarForRole(role) {
+  if (role === 'Super Admin' || role === 'Admin') return DEFAULT_MENU_STRUCTURE;
+  if (role === 'Student' || role === 'Parent') return STUDENT_MENU_STRUCTURE;
+  if (role === 'Teacher') return TEACHER_MENU_STRUCTURE;
+  if (role === 'Accountant') return ACCOUNTANT_MENU_STRUCTURE;
+  if (role === 'Cashier') return CASHIER_MENU_STRUCTURE;
+  if (role === 'Finance Manager') return FINANCE_MANAGER_MENU_STRUCTURE;
+  return MINIMAL_FALLBACK_MENU_STRUCTURE;
+}
+
+function sanitizeMenuForRole(menu, canonical, role, feesMatrix = null) {
+  if (!Array.isArray(menu)) return canonical;
+  const savedVisibilityById = new Map();
+  for (const grp of menu) {
+    if (grp?.id) savedVisibilityById.set(grp.id, grp.visible !== false);
+    for (const it of grp?.items || []) {
+      if (it?.id) savedVisibilityById.set(it.id, it.visible !== false);
+      for (const sub of it?.subItems || []) {
+        if (sub?.id) savedVisibilityById.set(sub.id, sub.visible !== false);
+      }
+    }
+  }
+
+  return canonical
+    .map(defGrp => {
+      const filteredItems = (defGrp.items || [])
+        .map(defIt => {
+          if (defIt.hasSubmenu && Array.isArray(defIt.subItems)) {
+            const allowedSubs = defIt.subItems
+              .filter(sub => !sub.href || isRouteAllowed(role, sub.href, feesMatrix))
+              .map(sub => ({
+                ...sub,
+                visible: savedVisibilityById.has(sub.id) ? savedVisibilityById.get(sub.id) : (sub.visible !== false)
+              }));
+            if (allowedSubs.length === 0) return null;
+            return {
+              ...defIt,
+              visible: savedVisibilityById.has(defIt.id) ? savedVisibilityById.get(defIt.id) : (defIt.visible !== false),
+              subItems: allowedSubs
+            };
+          }
+          if (defIt.href && !isRouteAllowed(role, defIt.href, feesMatrix)) return null;
+          return {
+            ...defIt,
+            visible: savedVisibilityById.has(defIt.id) ? savedVisibilityById.get(defIt.id) : (defIt.visible !== false)
+          };
+        })
+        .filter(Boolean);
+
+      return {
+        ...defGrp,
+        visible: savedVisibilityById.has(defGrp.id) ? savedVisibilityById.get(defGrp.id) : (defGrp.visible !== false),
+        items: filteredItems
+      };
+    })
+    .filter(grp => (grp.items || []).length > 0);
+}
+
+export function getStoredSidebar(role, feesMatrix = null) {
+  const defaultForRole = getCanonicalSidebarForRole(role);
 
   if (typeof window === 'undefined') {
-    return defaultForRole;
+    return sanitizeMenuForRole(defaultForRole, defaultForRole, role, feesMatrix);
   }
   try {
-    const raw = localStorage.getItem(`${STORAGE_KEY}_${role}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (role === 'Teacher' && Array.isArray(parsed)) {
-        const hasAdminGroups = parsed.some(g => ['grp-accounts', 'grp-settings', 'grp-report'].includes(g.id));
-        if (hasAdminGroups) {
-          localStorage.removeItem(`${STORAGE_KEY}_${role}`);
-          return TEACHER_MENU_STRUCTURE;
-        }
+    const rawV12 = localStorage.getItem(`${STORAGE_KEY}_${role}`);
+    if (rawV12) {
+      const parsed = JSON.parse(rawV12);
+      return sanitizeMenuForRole(moveAdminSetupToEnd(parsed), defaultForRole, role, feesMatrix);
+    }
+
+    // Safe one-time migration from v11 cache preserving ONLY compatible item visibility
+    for (const legacyKey of LEGACY_STORAGE_KEYS) {
+      const rawOld = localStorage.getItem(`${legacyKey}_${role}`);
+      if (rawOld) {
+        const parsedOld = JSON.parse(rawOld);
+        const migrated = sanitizeMenuForRole(moveAdminSetupToEnd(parsedOld), defaultForRole, role, feesMatrix);
+        localStorage.setItem(`${STORAGE_KEY}_${role}`, JSON.stringify(migrated));
+        return migrated;
       }
-      const menu = moveAdminSetupToEnd(parsed);
-      if (Array.isArray(menu)) {
-        return menu.map(grp => {
-          const defGrp = defaultForRole.find(g => g.id === grp.id);
-          return {
-            ...grp,
-            items: (grp.items || []).map(it => {
-              const defIt = defGrp?.items?.find(i => i.id === it.id);
-              return {
-                ...it,
-                iconImg: it.iconImg || defIt?.iconImg,
-                iconName: it.iconName || defIt?.iconName,
-                subItems: (it.subItems || []).map(sub => {
-                  const defSub = defIt?.subItems?.find(s => s.id === sub.id);
-                  return {
-                    ...sub,
-                    iconImg: sub.iconImg || defSub?.iconImg,
-                    iconName: sub.iconName || defSub?.iconName,
-                  };
-                })
-              };
-            })
-          };
-        });
-      }
-      return menu;
     }
   } catch (e) {
     console.error('Failed to parse sidebar data:', e);
   }
-  return defaultForRole;
+  return sanitizeMenuForRole(defaultForRole, defaultForRole, role, feesMatrix);
 }
 
-export function saveStoredSidebar(menuData, role = 'Super Admin') {
-  if (typeof window === 'undefined') return;
+export function saveStoredSidebar(menuData, role) {
+  if (typeof window === 'undefined' || !role) return;
   try {
-    localStorage.setItem(`${STORAGE_KEY}_${role}`, JSON.stringify(menuData));
-    window.dispatchEvent(new CustomEvent('stoofi_sidebar_updated', { detail: { role, menuData } }));
+    const canonical = getCanonicalSidebarForRole(role);
+    const safeMenu = sanitizeMenuForRole(menuData, canonical, role);
+    localStorage.setItem(`${STORAGE_KEY}_${role}`, JSON.stringify(safeMenu));
+    window.dispatchEvent(new CustomEvent('stoofi_sidebar_updated', { detail: { role, menuData: safeMenu } }));
   } catch (e) {
     console.error('Failed to save sidebar data:', e);
   }
 }
 
-export function resetStoredSidebar(role = 'Super Admin') {
-  let defaultMenu = DEFAULT_MENU_STRUCTURE;
-  if (role === 'Student') defaultMenu = STUDENT_MENU_STRUCTURE;
-  else if (role === 'Teacher') defaultMenu = TEACHER_MENU_STRUCTURE;
-  else if (role === 'Accountant') defaultMenu = ACCOUNTANT_MENU_STRUCTURE;
+export function resetStoredSidebar(role) {
+  const defaultMenu = getCanonicalSidebarForRole(role);
+  const safeDefault = sanitizeMenuForRole(defaultMenu, defaultMenu, role);
 
-  if (typeof window === 'undefined') return defaultMenu;
+  if (typeof window === 'undefined') return safeDefault;
   try {
     localStorage.removeItem(`${STORAGE_KEY}_${role}`);
-    window.dispatchEvent(new CustomEvent('stoofi_sidebar_updated', { detail: { role, menuData: defaultMenu } }));
+    LEGACY_STORAGE_KEYS.forEach(k => localStorage.removeItem(`${k}_${role}`));
+    window.dispatchEvent(new CustomEvent('stoofi_sidebar_updated', { detail: { role, menuData: safeDefault } }));
   } catch (e) {
     console.error('Failed to reset sidebar data:', e);
   }
-  return defaultMenu;
+  return safeDefault;
 }

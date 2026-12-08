@@ -28,7 +28,7 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['Super Admin', 'Admin', 'Teacher', 'Student', 'Parent', 'Accountant', 'Librarian', 'Staff'],
+    enum: ['Super Admin', 'Admin', 'Teacher', 'Student', 'Parent', 'Accountant', 'Cashier', 'Finance Manager', 'Librarian', 'Staff'],
     default: 'Student'
   },
   canDelete: {
@@ -637,7 +637,7 @@ const incomeSchema = new mongoose.Schema({
   date: { type: Date, default: Date.now, index: true },
   paymentMethod: { 
     type: String, 
-    enum: ['Cash', 'Bank Transfer', 'Cheque', 'Online Payment', 'Other'],
+    enum: ['Cash', 'Bank Deposit', 'Bank Transfer', 'Cheque', 'JazzCash', 'Easypaisa', 'EasyPaisa', 'Online Payment', 'Other'],
     default: 'Cash'
   },
   referenceNo: { type: String, default: '' },
@@ -669,7 +669,7 @@ const expenseSchema = new mongoose.Schema({
   date: { type: Date, default: Date.now, index: true },
   paymentMethod: { 
     type: String, 
-    enum: ['Cash', 'Bank Transfer', 'Cheque', 'Online Payment', 'Other'],
+    enum: ['Cash', 'Bank Deposit', 'Bank Transfer', 'Cheque', 'JazzCash', 'Easypaisa', 'EasyPaisa', 'Online Payment', 'Other'],
     default: 'Cash'
   },
   payeeName: { type: String, default: '' },
@@ -722,18 +722,48 @@ export const FundTransfer = mongoose.models.FundTransfer || mongoose.model('Fund
 
 // FeePayment Schema
 const feePaymentSchema = new mongoose.Schema({
-  student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student' },
+  receiptNo: { type: String, trim: true, unique: true, sparse: true },
+  student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', index: true },
   studentName: { type: String, required: true },
+  admissionNo: { type: String, default: '', trim: true, index: true },
+  invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice', index: true },
+  invoiceNo: { type: String, default: '' },
+  billingMonth: { type: String, default: '' },
+  allocations: [{
+    invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice' },
+    invoiceNo: { type: String, default: '' },
+    billingMonth: { type: String, default: '' },
+    allocatedAmount: { type: Number, default: 0 }
+  }],
+  allocatedAmount: { type: Number, default: 0 },
+  unallocatedCreditAmount: { type: Number, default: 0 },
   amount: { type: Number, required: true },
   fine: { type: Number, default: 0 },
   discount: { type: Number, default: 0 },
   netAmount: { type: Number, required: true },
   paymentMethod: { type: String, default: 'Cash' },
-  date: { type: Date, default: Date.now },
-  note: { type: String },
-  collectedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+  bankName: { type: String, default: '' },
+  bankAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'BankAccount', default: null },
+  transactionRef: { type: String, default: '', trim: true },
+  chequeNumber: { type: String, default: '' },
+  chequeDate: { type: Date, default: null },
+  clearanceStatus: { type: String, enum: ['Cleared', 'Pending', 'Bounced', 'N/A'], default: 'Cleared' },
+  proofAttachment: { type: String, default: '' },
+  verificationStatus: { type: String, enum: ['Confirmed', 'Pending', 'Rejected', 'Reversed'], default: 'Confirmed', index: true },
+  bankPaymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'BankPayment', default: null },
+  incomeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Income', default: null },
+  date: { type: Date, default: Date.now, index: true },
+  note: { type: String, default: '' },
+  collectedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  collectedByName: { type: String, default: 'Cashier' },
+  collectedByRole: { type: String, default: 'Accountant' },
+  isReversed: { type: Boolean, default: false },
+  reversedAt: { type: Date, default: null },
+  reversedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  reversalReason: { type: String, default: '' }
 }, { timestamps: true });
 
+feePaymentSchema.index({ createdAt: -1 });
 export const FeePayment = mongoose.models.FeePayment || mongoose.model('FeePayment', feePaymentSchema);
 
 // Notice Schema
@@ -1158,9 +1188,15 @@ export const StudentEnrollment = mongoose.models.StudentEnrollment || mongoose.m
 
 // FeesInvoice Schema
 const feesInvoiceSchema = new mongoose.Schema({ 
-  invoiceNo: String,
+  invoiceNo: { type: String, trim: true, unique: true, sparse: true },
   challanNo: String,
+  issueYear: { type: Number, default: () => new Date().getFullYear() },
+  sequenceNumber: { type: Number, default: null },
+  idempotencyKey: { type: String, trim: true, unique: true, sparse: true },
   billingMonth: String,
+  billingPeriodKey: { type: String, default: '', index: true },
+  billingFrequency: { type: String, default: 'Monthly' },
+  issueDate: { type: Date, default: Date.now },
   dueDate: mongoose.Schema.Types.Mixed,
   studentId: { type: mongoose.Schema.Types.Mixed },
   student: String, 
@@ -1168,22 +1204,62 @@ const feesInvoiceSchema = new mongoose.Schema({
   rollNo: String,
   admissionNo: String,
   className: String,
+  programId: { type: mongoose.Schema.Types.ObjectId, ref: 'Program', default: null },
+  programName: { type: String, default: '' },
+  offeringId: { type: mongoose.Schema.Types.ObjectId, ref: 'ProgramOffering', default: null },
+  sessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession', default: null },
+  sessionName: { type: String, default: '' },
+  academicYear: { type: String, default: '' },
+  semesterLabel: { type: String, default: '' },
   section: String,
+  feeGroupId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesGroup', default: null },
+  feeStructureId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeeStructure', default: null },
+  assignmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'StudentFeeAssignment', default: null },
   feeType: String,
   feeCriteria: { type: String, default: 'Monthly' },
   feePeriod: { type: String, default: '1 Month' },
   feeItems: [{
+    feeTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesType', default: null },
     head: String,
-    amount: Number
+    category: { type: String, default: '' },
+    amount: Number,
+    isRecurring: { type: Boolean, default: true }
   }],
+  subtotal: { type: Number, default: 0 },
   amount: Number, 
-  waiver: Number, 
-  fine: Number, 
-  paid: Number, 
-  balance: Number, 
+  waiver: { type: Number, default: 0 },
+  approvedDiscount: { type: Number, default: 0 },
+  discountReason: { type: String, default: '' },
+  fine: { type: Number, default: 0 },
+  applicableFine: { type: Number, default: 0 },
+  fineReason: { type: String, default: '' },
+  netPayable: { type: Number, default: 0 },
+  paid: { type: Number, default: 0 },
+  allocatedPaid: { type: Number, default: 0 },
+  creditApplied: { type: Number, default: 0 },
+  previousArrears: { type: Number, default: 0 },
+  balance: { type: Number, default: 0 },
+  outstandingBalance: { type: Number, default: 0 },
   paymentMethod: { type: String, default: 'Cash' },
+  verificationStatus: { type: String, enum: ['Confirmed', 'Pending Verification', 'Rejected', 'N/A'], default: 'N/A' },
   note: String,
-  status: { type: String, enum: ['Paid', 'Partial', 'Unpaid', 'PAID', 'PARTIAL', 'UNPAID'], default: 'Unpaid' }, 
+  status: { type: String, enum: ['Draft', 'Paid', 'Partial', 'Unpaid', 'Overdue', 'Cancelled', 'PAID', 'PARTIAL', 'UNPAID'], default: 'Unpaid' },
+  isLocked: { type: Boolean, default: false },
+  isCarryForward: { type: Boolean, default: false },
+  carryForwardBatchId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeeCarryForwardBatch', default: null },
+  cancelledAt: { type: Date, default: null },
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  cancellationReason: { type: String, default: '' },
+  adjustmentHistory: [{
+    type: { type: String }, // 'DISCOUNT' | 'FINE' | 'WAIVER' | 'CREDIT_APPLIED' | 'REVERSAL' | 'ADJUSTMENT'
+    amount: { type: Number, default: 0 },
+    reason: { type: String, default: '' },
+    performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    performedByName: { type: String, default: '' },
+    date: { type: Date, default: Date.now }
+  }],
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  createdByName: { type: String, default: '' },
   date: { type: mongoose.Schema.Types.Mixed, default: Date.now } 
 }, { timestamps: true });
 
@@ -1191,7 +1267,6 @@ const feesInvoiceSchema = new mongoose.Schema({
 feesInvoiceSchema.index({ studentId: 1, status: 1 });
 feesInvoiceSchema.index({ admissionNo: 1, billingMonth: 1 });
 feesInvoiceSchema.index({ status: 1, dueDate: 1 });
-feesInvoiceSchema.index({ invoiceNo: 1 });
 feesInvoiceSchema.index({ challanNo: 1 });
 feesInvoiceSchema.index({ className: 1, section: 1 });
 feesInvoiceSchema.index({ createdAt: -1 });
@@ -1239,17 +1314,41 @@ export const StaffAttendance = mongoose.models.StaffAttendance || mongoose.model
 // Bank Payment Schema
 const bankPaymentSchema = new mongoose.Schema({ 
   studentName: { type: String, required: true },
-  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student' },
-  admissionNo: String,
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', index: true },
+  admissionNo: { type: String, default: '', index: true },
   className: String,
   section: String,
+  invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice', default: null },
+  invoiceNo: { type: String, default: '' },
+  billingMonth: { type: String, default: '' },
+  bankAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'BankAccount', default: null },
   date: { type: Date, default: Date.now }, 
+  depositDate: { type: Date, default: null },
   amount: { type: Number, required: true }, 
-  transactionId: String,
-  bankName: String,
-  note: String, 
-  file: String,
-  status: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' } 
+  transactionId: { type: String, default: '', trim: true },
+  bankName: { type: String, default: '' },
+  note: { type: String, default: '' },
+  file: { type: String, default: '' },
+  status: { type: String, enum: ['Pending', 'Approved', 'Rejected', 'Reversed'], default: 'Pending', index: true },
+  rejectionReason: { type: String, default: '' },
+  reversalReason: { type: String, default: '' },
+  verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  verifiedByName: { type: String, default: '' },
+  verifiedAt: { type: Date, default: null },
+  reversedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  reversedAt: { type: Date, default: null },
+  feePaymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeePayment', default: null },
+  paymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeePayment', default: null },
+  receiptId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentReceipt', default: null },
+  receiptNo: { type: String, default: '' },
+  allocationStatus: {
+    type: String,
+    enum: ['Unallocated', 'Allocated', 'Partially Allocated', 'Advance Credit', 'Historical Reconciled', 'Reversed'],
+    default: 'Unallocated'
+  },
+  allocatedAmount: { type: Number, default: 0 },
+  advanceAmount: { type: Number, default: 0 },
+  alreadyCountedInInvoice: { type: Boolean, default: false }
 }, { timestamps: true });
 
 export const BankPayment = mongoose.models.BankPayment || mongoose.model('BankPayment', bankPaymentSchema);
@@ -1689,14 +1788,26 @@ export const Designation = mongoose.models.Designation || mongoose.model('Design
 // --- FEES GROUP ---
 const feesGroupSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
-  description: { type: String, default: '', trim: true }
+  code: { type: String, trim: true, uppercase: true, unique: true, sparse: true },
+  description: { type: String, default: '', trim: true },
+  isActive: { type: Boolean, default: true, index: true },
+  sortOrder: { type: Number, default: 0 }
 }, { timestamps: true });
 export const FeesGroup = mongoose.models.FeesGroup || mongoose.model('FeesGroup', feesGroupSchema);
 
 // --- FEES TYPE ---
 const feesTypeSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
+  code: { type: String, trim: true, uppercase: true, unique: true, sparse: true },
   feesGroup: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesGroup', required: true },
+  billingFrequency: {
+    type: String,
+    enum: ['One Time', 'Monthly', 'Quarterly', 'Semester Wise', 'Annual', 'Custom'],
+    default: 'Monthly'
+  },
+  isRecurring: { type: Boolean, default: true },
+  defaultAmount: { type: Number, default: 0, min: 0 },
+  isActive: { type: Boolean, default: true, index: true },
   description: { type: String, default: '', trim: true }
 }, { timestamps: true });
 export const FeesType = mongoose.models.FeesType || mongoose.model('FeesType', feesTypeSchema);
@@ -2150,13 +2261,20 @@ financialAuditLogSchema.index({ module: 1, createdAt: -1 });
 
 export const FinancialAuditLog = mongoose.models.FinancialAuditLog || mongoose.model('FinancialAuditLog', financialAuditLogSchema);
 
-// Fee Discount Schema
+// Fee Discount / Fine / Waiver Schema
 const feeDiscountSchema = new mongoose.Schema({
   studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
   studentName: { type: String, required: true },
   admissionNo: { type: String },
   className: { type: String },
   section: { type: String },
+  invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice', default: null },
+  invoiceNo: { type: String, default: '' },
+  assignmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'StudentFeeAssignment', default: null },
+  itemType: { type: String, enum: ['Discount', 'Scholarship', 'Fine', 'FineWaiver'], default: 'Discount' },
+  discountType: { type: String, enum: ['Fixed', 'Percentage'], default: 'Fixed' },
+  percentageValue: { type: Number, default: 0 },
+  category: { type: String, default: 'Manual Concession' },
   originalFee: { type: Number, required: true },
   discountAmount: { type: Number, required: true },
   finalFee: { type: Number, required: true },
@@ -2531,3 +2649,237 @@ const teacherEvaluationSettingsSchema = new mongoose.Schema({
   criteria: { type: Array, default: [] }
 }, { timestamps: true });
 export const TeacherEvaluationSettings = mongoose.models.TeacherEvaluationSettings || mongoose.model('TeacherEvaluationSettings', teacherEvaluationSettingsSchema);
+
+// =========================================================================
+// ADVANCED FEES ERP MODELS (FeeSequence, FeeStructure, StudentFeeAssignment,
+// PaymentAllocation, PaymentReceipt, StudentFeeLedger, FeeCarryForwardBatch)
+// =========================================================================
+
+// Atomic Counter for sequential financial numbers (INV-YYYY-000001, REC-YYYY-000001, CF-YYYY-0001, LED-...)
+const feeSequenceSchema = new mongoose.Schema({
+  key: { type: String, required: true, unique: true, trim: true },
+  seq: { type: Number, default: 0 }
+}, { timestamps: true });
+export const FeeSequence = mongoose.models.FeeSequence || mongoose.model('FeeSequence', feeSequenceSchema);
+
+// Fee Structure / Fee Plan per Program Offering & Academic Session
+const feeStructureSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  code: { type: String, required: true, trim: true, uppercase: true, unique: true },
+  programId: { type: mongoose.Schema.Types.ObjectId, ref: 'Program', default: null },
+  programName: { type: String, required: true, trim: true },
+  offeringId: { type: mongoose.Schema.Types.ObjectId, ref: 'ProgramOffering', default: null },
+  sessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession', default: null },
+  sessionName: { type: String, default: '', trim: true },
+  academicYear: { type: String, default: () => String(new Date().getFullYear()) },
+  semesterOrYear: { type: String, default: '' },
+  feeGroupId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesGroup', default: null },
+  items: [{
+    feeTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesType', default: null },
+    head: { type: String, required: true, trim: true },
+    amount: { type: Number, required: true, min: 0 },
+    billingFrequency: {
+      type: String,
+      enum: ['One Time', 'Monthly', 'Quarterly', 'Semester Wise', 'Annual', 'Custom'],
+      default: 'Monthly'
+    },
+    isRecurring: { type: Boolean, default: true }
+  }],
+  totalAmount: { type: Number, default: 0, min: 0 },
+  recurringTotal: { type: Number, default: 0, min: 0 },
+  oneTimeTotal: { type: Number, default: 0, min: 0 },
+  billingFrequency: {
+    type: String,
+    enum: ['One Time', 'Monthly', 'Quarterly', 'Semester Wise', 'Annual', 'Custom'],
+    default: 'Monthly'
+  },
+  billingStartDate: { type: Date, default: null },
+  billingEndDate: { type: Date, default: null },
+  dueDayOfMonth: { type: Number, default: 10, min: 1, max: 28 },
+  defaultDueDate: { type: Date, default: null },
+  lateFineConfig: {
+    enabled: { type: Boolean, default: false },
+    type: { type: String, enum: ['Fixed', 'PerDay'], default: 'Fixed' },
+    amount: { type: Number, default: 0, min: 0 },
+    maxFine: { type: Number, default: 0, min: 0 },
+    graceDays: { type: Number, default: 0, min: 0 }
+  },
+  description: { type: String, default: '' },
+  isActive: { type: Boolean, default: true, index: true },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  createdByName: { type: String, default: '' }
+}, { timestamps: true });
+feeStructureSchema.index({ programName: 1, sessionName: 1, isActive: 1 });
+export const FeeStructure = mongoose.models.FeeStructure || mongoose.model('FeeStructure', feeStructureSchema);
+
+// Student Fee Assignment connecting Student + Enrollment + FeeStructure + Custom Concessions
+const studentFeeAssignmentSchema = new mongoose.Schema({
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true, index: true },
+  admissionNo: { type: String, required: true, trim: true, index: true },
+  studentName: { type: String, default: '' },
+  enrollmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'StudentEnrollment', default: null },
+  programId: { type: mongoose.Schema.Types.ObjectId, ref: 'Program', default: null },
+  programName: { type: String, default: '' },
+  offeringId: { type: mongoose.Schema.Types.ObjectId, ref: 'ProgramOffering', default: null },
+  sessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession', default: null },
+  sessionName: { type: String, default: '' },
+  academicYear: { type: String, default: '' },
+  semesterLabel: { type: String, default: '' },
+  feeStructureId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeeStructure', default: null },
+  feeStructureName: { type: String, default: '' },
+  effectiveStartDate: { type: Date, default: Date.now },
+  effectiveEndDate: { type: Date, default: null },
+  billingFrequency: {
+    type: String,
+    enum: ['One Time', 'Monthly', 'Quarterly', 'Semester Wise', 'Annual', 'Custom'],
+    default: 'Monthly'
+  },
+  feeItems: [{
+    feeTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesType', default: null },
+    head: { type: String, required: true },
+    amount: { type: Number, required: true, min: 0 },
+    billingFrequency: { type: String, default: 'Monthly' },
+    isRecurring: { type: Boolean, default: true }
+  }],
+  baseTotal: { type: Number, default: 0, min: 0 },
+  concessionType: { type: String, enum: ['None', 'Fixed', 'Percentage', 'Scholarship', 'Sibling'], default: 'None' },
+  concessionValue: { type: Number, default: 0, min: 0 },
+  approvedDiscount: { type: Number, default: 0, min: 0 },
+  specialFeeOverride: { type: Number, default: null },
+  netPayablePerCycle: { type: Number, default: 0, min: 0 },
+  concessionReason: { type: String, default: '' },
+  periodUniqueKey: { type: String, trim: true, unique: true, sparse: true },
+  status: { type: String, enum: ['Active', 'Paused', 'Completed', 'Replaced'], default: 'Active', index: true },
+  assignedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  assignedByName: { type: String, default: '' },
+  history: [{
+    action: String,
+    previousStructureName: String,
+    newStructureName: String,
+    previousNetAmount: Number,
+    newNetAmount: Number,
+    reason: String,
+    performedByName: String,
+    date: { type: Date, default: Date.now }
+  }]
+}, { timestamps: true });
+studentFeeAssignmentSchema.index({ studentId: 1, status: 1 });
+export const StudentFeeAssignment = mongoose.models.StudentFeeAssignment || mongoose.model('StudentFeeAssignment', studentFeeAssignmentSchema);
+
+// Explicit Payment Allocation linking Payments to Specific Invoices
+const paymentAllocationSchema = new mongoose.Schema({
+  paymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeePayment', required: true, index: true },
+  receiptNo: { type: String, required: true },
+  invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice', required: true, index: true },
+  invoiceNo: { type: String, default: '' },
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null, index: true },
+  admissionNo: { type: String, default: '', index: true },
+  billingMonth: { type: String, default: '' },
+  allocatedAmount: { type: Number, required: true, min: 0 },
+  creditAppliedAmount: { type: Number, default: 0, min: 0 },
+  status: { type: String, enum: ['Active', 'Reversed'], default: 'Active', index: true },
+  allocatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  allocatedAt: { type: Date, default: Date.now }
+}, { timestamps: true });
+export const PaymentAllocation = mongoose.models.PaymentAllocation || mongoose.model('PaymentAllocation', paymentAllocationSchema);
+
+// Official Confirmed Payment Receipt (never generated for unverified pending bank deposits)
+const paymentReceiptSchema = new mongoose.Schema({
+  receiptNo: { type: String, required: true, unique: true, trim: true },
+  paymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeePayment', required: true, index: true },
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null, index: true },
+  admissionNo: { type: String, default: '', index: true },
+  studentName: { type: String, required: true },
+  fatherName: { type: String, default: '' },
+  programName: { type: String, default: '' },
+  sessionName: { type: String, default: '' },
+  invoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice', default: null },
+  invoiceNo: { type: String, default: '' },
+  feeDetails: [{ head: String, amount: Number }],
+  receivedAmount: { type: Number, required: true, min: 0 },
+  paymentMethod: { type: String, default: 'Cash' },
+  transactionRef: { type: String, default: '' },
+  paymentDate: { type: Date, default: Date.now },
+  remainingInvoiceBalance: { type: Number, default: 0 },
+  receivedBy: { type: String, default: 'Cashier' },
+  receivedByRole: { type: String, default: 'Accountant' },
+  instituteName: { type: String, default: 'Pak Royal College' },
+  status: { type: String, enum: ['Issued', 'Voided'], default: 'Issued' }
+}, { timestamps: true });
+export const PaymentReceipt = mongoose.models.PaymentReceipt || mongoose.model('PaymentReceipt', paymentReceiptSchema);
+
+// Authoritative Student Financial Ledger Entry
+const studentFeeLedgerSchema = new mongoose.Schema({
+  entryNo: { type: String, required: true, unique: true, trim: true },
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null, index: true },
+  admissionNo: { type: String, required: true, trim: true, index: true },
+  studentName: { type: String, default: '' },
+  sessionName: { type: String, default: '' },
+  academicYear: { type: String, default: '' },
+  entryDate: { type: Date, default: Date.now, index: true },
+  entryType: {
+    type: String,
+    enum: [
+      'OPENING_BALANCE',
+      'INVOICE',
+      'PAYMENT',
+      'DISCOUNT',
+      'SCHOLARSHIP',
+      'FINE',
+      'CREDIT_ADVANCE',
+      'CREDIT_APPLIED',
+      'REFUND',
+      'REVERSAL',
+      'ADJUSTMENT',
+      'CARRY_FORWARD_OUT',
+      'CARRY_FORWARD_IN'
+    ],
+    required: true
+  },
+  debit: { type: Number, default: 0, min: 0 },
+  credit: { type: Number, default: 0, min: 0 },
+  runningBalance: { type: Number, default: 0 },
+  description: { type: String, required: true },
+  relatedInvoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice', default: null },
+  relatedInvoiceNo: { type: String, default: '' },
+  relatedPaymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeePayment', default: null },
+  receiptNo: { type: String, default: '' },
+  carryForwardBatchId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeeCarryForwardBatch', default: null },
+  performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  performedByName: { type: String, default: 'System' },
+  sourceKey: { type: String, trim: true, unique: true, sparse: true }
+}, { timestamps: true });
+studentFeeLedgerSchema.index({ admissionNo: 1, entryDate: 1, createdAt: 1 });
+export const StudentFeeLedger = mongoose.models.StudentFeeLedger || mongoose.model('StudentFeeLedger', studentFeeLedgerSchema);
+
+// Fee Carry-Forward Batch with source-to-target rollover & duplicate guard
+const feeCarryForwardBatchSchema = new mongoose.Schema({
+  batchNo: { type: String, required: true, unique: true, trim: true },
+  sourceSessionName: { type: String, required: true },
+  targetSessionName: { type: String, required: true },
+  sourceYear: { type: String, default: '' },
+  targetYear: { type: String, default: '' },
+  filterClass: { type: String, default: '' },
+  filterSection: { type: String, default: '' },
+  totalStudents: { type: Number, default: 0 },
+  totalAmountTransferred: { type: Number, default: 0 },
+  excludedCount: { type: Number, default: 0 },
+  status: { type: String, enum: ['Completed', 'Reversed'], default: 'Completed' },
+  entries: [{
+    studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null },
+    admissionNo: { type: String, required: true },
+    studentName: { type: String, default: '' },
+    className: { type: String, default: '' },
+    section: { type: String, default: '' },
+    sourceInvoiceIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice' }],
+    proposedAmount: { type: Number, default: 0 },
+    transferredAmount: { type: Number, default: 0 },
+    targetInvoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeesInvoice', default: null },
+    targetInvoiceNo: { type: String, default: '' },
+    rolloverKey: { type: String, default: '' }
+  }],
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  createdByName: { type: String, default: 'Super Admin' },
+  notes: { type: String, default: '' }
+}, { timestamps: true });
+export const FeeCarryForwardBatch = mongoose.models.FeeCarryForwardBatch || mongoose.model('FeeCarryForwardBatch', feeCarryForwardBatchSchema);

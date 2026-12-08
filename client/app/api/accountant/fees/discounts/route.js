@@ -9,7 +9,7 @@ const ACCOUNTANT_DISCOUNT_LIMIT = 5000;
 export async function GET(req) {
   try {
     const auth = await authenticateRequest(req, {
-      allowedRoles: ['Accountant', 'Admin', 'Super Admin']
+      allowedRoles: ['Accountant', 'Finance Manager', 'Admin', 'Super Admin']
     });
     if (auth.error) return auth.error;
 
@@ -28,7 +28,7 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const auth = await authenticateRequest(req, {
-      allowedRoles: ['Accountant', 'Admin', 'Super Admin']
+      allowedRoles: ['Accountant', 'Finance Manager', 'Admin', 'Super Admin']
     });
     if (auth.error) return auth.error;
 

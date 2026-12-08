@@ -1,49 +1,132 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
+import { FeePayment, FeesInvoice, Income, Expense, Payroll } from '@/lib/models';
+import {
+  authorizeFeesRequest,
+  ensureFeesSystemBootstrapped,
+  fromPaisa,
+  parseFlexibleDate,
+  roundMoney,
+  toPaisa
+} from '@/lib/feesEngine';
+
+export const dynamic = 'force-dynamic';
+
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export async function GET(req) {
   try {
+    const auth = await authorizeFeesRequest(req, 'reports');
+    if (auth.error) return auth.error;
+
     await connectDB();
+    await ensureFeesSystemBootstrapped();
 
     const { searchParams } = new URL(req.url);
-    const fiscalYear = searchParams.get('year') || '2026';
+    const fiscalYear = parseInt(searchParams.get('year') || String(new Date().getFullYear()), 10);
 
-    const incomeBreakdown = [
-      { head: 'Student Tuition Fees', amount: 4850000, percentage: 68.2 },
-      { head: 'Admission & Prospectus Registration', amount: 480000, percentage: 6.7 },
-      { head: 'Clinical & Laboratory Practice Charges', amount: 620000, percentage: 8.7 },
-      { head: 'Hostel Accommodation Fees', amount: 580000, percentage: 8.2 },
-      { head: 'Transport Facility Subscriptions', amount: 380000, percentage: 5.3 },
-      { head: 'Examination & Certification Fees', amount: 200000, percentage: 2.9 }
-    ];
+    const [feePayments, activeInvoices, otherIncomes, expenses, payrolls] = await Promise.all([
+      FeePayment.find({ verificationStatus: 'Confirmed', isReversed: { $ne: true } }).lean(),
+      FeesInvoice.find({ status: { $nin: ['Cancelled', 'Draft'] }, paid: { $gt: 0 } }).lean(),
+      Income.find({ status: 'Received' }).lean(),
+      Expense.find({ status: { $ne: 'Cancelled' } }).lean(),
+      Payroll.find({ status: 'Paid' }).lean()
+    ]);
 
-    const expenseBreakdown = [
-      { head: 'Faculty & Administrative Staff Salaries', amount: 3240000, percentage: 62.1 },
-      { head: 'Campus Electricity & Backup Power (Diesel)', amount: 680000, percentage: 13.0 },
-      { head: 'Lab Consumables, OT Equipment & Reagents', amount: 420000, percentage: 8.1 },
-      { head: 'Security & Campus Facility Operations', amount: 390000, percentage: 7.5 },
-      { head: 'Examination Printing & Stationery', amount: 220000, percentage: 4.2 },
-      { head: 'IT Infrastructure, ERP & High-Speed Internet', amount: 150000, percentage: 2.9 },
-      { head: 'Building Maintenance & Sanitization', amount: 120000, percentage: 2.2 }
-    ];
+    const incomeByHead = {};
+    const expenseByHead = {};
+    const monthlyMap = {};
+    MONTH_LABELS.forEach((m, idx) => {
+      monthlyMap[idx] = { month: `${m} ${fiscalYear}`, income: 0, expense: 0, surplus: 0 };
+    });
 
-    const totalIncome = incomeBreakdown.reduce((sum, i) => sum + i.amount, 0);
-    const totalExpense = expenseBreakdown.reduce((sum, e) => sum + e.amount, 0);
-    const netSurplus = totalIncome - totalExpense;
-    const netMarginPercent = ((netSurplus / totalIncome) * 100).toFixed(1);
+    const addIncome = (head, amt, dateVal) => {
+      const d = parseFlexibleDate(dateVal);
+      if (d.getFullYear() !== fiscalYear) return;
+      const val = roundMoney(amt);
+      if (val <= 0) return;
+      incomeByHead[head] = fromPaisa(toPaisa(incomeByHead[head] || 0) + toPaisa(val));
+      monthlyMap[d.getMonth()].income = fromPaisa(toPaisa(monthlyMap[d.getMonth()].income) + toPaisa(val));
+    };
 
-    const monthlyTrends = [
-      { month: 'May 2026', income: 1150000, expense: 850000, surplus: 300000 },
-      { month: 'Jun 2026', income: 1080000, expense: 820000, surplus: 260000 },
-      { month: 'Jul 2026', income: 1240000, expense: 880000, surplus: 360000 },
-      { month: 'Aug 2026', income: 1320000, expense: 890000, surplus: 430000 },
-      { month: 'Sep 2026', income: 1100000, expense: 860000, surplus: 240000 },
-      { month: 'Oct 2026', income: 1220000, expense: 920000, surplus: 300000 }
-    ];
+    const addExpense = (head, amt, dateVal) => {
+      const d = parseFlexibleDate(dateVal);
+      if (d.getFullYear() !== fiscalYear) return;
+      const val = roundMoney(amt);
+      if (val <= 0) return;
+      expenseByHead[head] = fromPaisa(toPaisa(expenseByHead[head] || 0) + toPaisa(val));
+      monthlyMap[d.getMonth()].expense = fromPaisa(toPaisa(monthlyMap[d.getMonth()].expense) + toPaisa(val));
+    };
+
+    // 1. Confirmed FeePayments + legacy invoice paid not backed by FeePayment (NO double counting!)
+    const trackedByInv = new Map();
+    const linkedIncomeIds = new Set();
+    for (const fp of feePayments) {
+      if (fp.incomeId) linkedIncomeIds.add(String(fp.incomeId));
+      if (Array.isArray(fp.allocations) && fp.allocations.length > 0) {
+        for (const a of fp.allocations) {
+          const k = String(a.invoiceId);
+          trackedByInv.set(k, fromPaisa(toPaisa(trackedByInv.get(k) || 0) + toPaisa(a.allocatedAmount)));
+        }
+      } else if (fp.invoiceId) {
+        const k = String(fp.invoiceId);
+        trackedByInv.set(k, fromPaisa(toPaisa(trackedByInv.get(k) || 0) + toPaisa(fp.netAmount || fp.amount)));
+      }
+      addIncome('Student Tuition & Academic Fees', fp.netAmount || fp.amount || 0, fp.date || fp.createdAt);
+    }
+
+    for (const inv of activeInvoices) {
+      const tracked = trackedByInv.get(String(inv._id)) || 0;
+      const legacyDiff = fromPaisa(Math.max(0, toPaisa(inv.paid || 0) - toPaisa(tracked)));
+      if (legacyDiff > 0) {
+        addIncome('Student Tuition & Academic Fees', legacyDiff, inv.date || inv.createdAt);
+      }
+    }
+
+    // 2. Other non-fee Account Income
+    for (const inc of otherIncomes) {
+      if (linkedIncomeIds.has(String(inc._id))) continue;
+      if (inc.categoryName === 'Student Tuition & Academic Fees' && feePayments.some(fp => fp.receiptNo === inc.receiptNo)) continue;
+      addIncome(inc.categoryName || 'Miscellaneous Revenue', inc.amount || 0, inc.date || inc.createdAt);
+    }
+
+    // 3. Real Expenses & Paid Payroll
+    for (const exp of expenses) {
+      addExpense(exp.categoryName || exp.category || 'Operational Expenses', exp.amount || 0, exp.date || exp.createdAt);
+    }
+    for (const pay of payrolls) {
+      addExpense('Faculty & Staff Payroll', pay.netSalary || pay.basicSalary || 0, pay.payDate || pay.paymentDate || pay.createdAt);
+    }
+
+    const totalIncome = roundMoney(Object.values(incomeByHead).reduce((s, v) => fromPaisa(toPaisa(s) + toPaisa(v)), 0));
+    const totalExpense = roundMoney(Object.values(expenseByHead).reduce((s, v) => fromPaisa(toPaisa(s) + toPaisa(v)), 0));
+    const netSurplus = fromPaisa(toPaisa(totalIncome) - toPaisa(totalExpense));
+    const netMarginPercent = totalIncome > 0 ? ((netSurplus / totalIncome) * 100).toFixed(1) : '0.0';
+
+    const incomeBreakdown = Object.entries(incomeByHead)
+      .map(([head, amount]) => ({
+        head,
+        amount,
+        percentage: totalIncome > 0 ? Number(((amount / totalIncome) * 100).toFixed(1)) : 0
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    const expenseBreakdown = Object.entries(expenseByHead)
+      .map(([head, amount]) => ({
+        head,
+        amount,
+        percentage: totalExpense > 0 ? Number(((amount / totalExpense) * 100).toFixed(1)) : 0
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    const monthlyTrends = Object.values(monthlyMap).map(m => ({
+      ...m,
+      surplus: fromPaisa(toPaisa(m.income) - toPaisa(m.expense))
+    }));
 
     return NextResponse.json({
       success: true,
-      fiscalYear,
+      fiscalYear: String(fiscalYear),
       metrics: {
         totalIncome,
         totalExpense,
@@ -55,6 +138,7 @@ export async function GET(req) {
       monthlyTrends
     });
   } catch (err) {
+    console.error('API /report/accounts/profit-loss GET error:', err);
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
   }
 }
