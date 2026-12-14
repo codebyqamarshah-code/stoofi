@@ -18,6 +18,8 @@ export async function GET(req) {
   }
 }
 
+const escapeRegex = (val) => String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export async function POST(req) {
   try {
     const { error: authError } = await authenticateRequest(req, {
@@ -27,19 +29,59 @@ export async function POST(req) {
 
     await connectDB();
     const body = await req.json();
+<<<<<<< HEAD
     const { name, year, startDate, endDate, isCurrent, status } = body;
     if (!name || !year) return NextResponse.json({ success: false, message: 'Name and Year are required.' }, { status: 400 });
     if (startDate && endDate && String(startDate).trim() > String(endDate).trim()) {
       return NextResponse.json({ success: false, message: 'Session start date must be before end date.' }, { status: 400 });
     }
+=======
+    const { name, year, startYear, endYear, startDate, endDate, isCurrent, status } = body;
+
+    const parsedStart = parseInt(startYear ?? year, 10);
+    const parsedEnd = endYear !== undefined && endYear !== null && endYear !== ''
+      ? parseInt(endYear, 10)
+      : NaN;
+
+    if (!parsedStart || isNaN(parsedStart) || parsedStart < 1990 || parsedStart > 2100) {
+      return NextResponse.json({ success: false, message: 'Valid start year is required.' }, { status: 400 });
+    }
+
+    if (!isNaN(parsedEnd) && parsedEnd <= parsedStart) {
+      return NextResponse.json({ success: false, message: 'End year must be greater than start year.' }, { status: 400 });
+    }
+
+    const effectiveEnd = !isNaN(parsedEnd) ? parsedEnd : parsedStart + 2;
+    const sessionName = String(name || `${parsedStart}-${effectiveEnd}`).trim();
+
+    if (!sessionName) {
+      return NextResponse.json({ success: false, message: 'Session name is required.' }, { status: 400 });
+    }
+
+    const dupConditions = [{ name: { $regex: `^${escapeRegex(sessionName)}$`, $options: 'i' } }];
+    if (!isNaN(parsedEnd)) {
+      dupConditions.push({ year: parsedStart, endYear: parsedEnd });
+      dupConditions.push({ name: { $regex: `^${parsedStart}-${parsedEnd}(\\b|\\s|\\()`, $options: 'i' } });
+    }
+    const existing = await AcademicSession.findOne({ $or: dupConditions }).lean();
+    if (existing) {
+      return NextResponse.json(
+        { success: false, message: `Academic session "${existing.name}" already exists.` },
+        { status: 409 }
+      );
+    }
+
+>>>>>>> 0b7483f (programs , homework flow)
     if (isCurrent) {
       await AcademicSession.updateMany({}, { $set: { isCurrent: false } });
     }
     const s = await AcademicSession.create({
-      name: name.trim(),
-      year: parseInt(year, 10),
-      startDate: startDate || '',
-      endDate: endDate || '',
+      name: sessionName,
+      year: parsedStart,
+      startYear: parsedStart,
+      endYear: effectiveEnd,
+      startDate: startDate || `${parsedStart}-08-01`,
+      endDate: endDate || `${effectiveEnd}-06-30`,
       isCurrent: !!isCurrent,
       status: status || 'Active'
     });

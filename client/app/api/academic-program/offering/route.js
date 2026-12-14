@@ -46,6 +46,44 @@ export async function GET(req) {
   }
 }
 
+const sanitizeFeePlan = (rawPlan) => {
+  const plan = rawPlan && typeof rawPlan === 'object' ? rawPlan : {};
+  const toNonNeg = (val, fallback = 0) => {
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+  const admissionFee = toNonNeg(plan.admissionFee, 5000);
+  const tuitionFeePerTerm = toNonNeg(plan.tuitionFeePerTerm, 25000);
+  const registrationFee = toNonNeg(plan.registrationFee, 3000);
+  const labPracticalFee = toNonNeg(plan.labPracticalFee, 2000);
+  const examFee = toNonNeg(plan.examFee, 2000);
+  const libraryFee = toNonNeg(plan.libraryFee, 1000);
+  const customFees = Array.isArray(plan.customFees)
+    ? plan.customFees
+        .filter((f) => f && String(f.name || '').trim())
+        .map((f) => ({
+          name: String(f.name).trim(),
+          amount: toNonNeg(f.amount, 0)
+        }))
+    : [];
+  const customTotal = customFees.reduce((sum, f) => sum + f.amount, 0);
+  const totalEstimate =
+    admissionFee + tuitionFeePerTerm + registrationFee + labPracticalFee + examFee + libraryFee + customTotal;
+
+  return {
+    admissionFee,
+    tuitionFeePerTerm,
+    registrationFee,
+    labPracticalFee,
+    examFee,
+    libraryFee,
+    customFees,
+    totalEstimate,
+    installmentsAllowed: plan.installmentsAllowed !== false,
+    installmentsCount: Math.max(1, parseInt(plan.installmentsCount, 10) || 2)
+  };
+};
+
 export async function POST(req) {
   try {
     const { error: authError } = await authenticateRequest(req, {
@@ -109,6 +147,7 @@ export async function POST(req) {
       }, { status: 400 });
     }
 
+<<<<<<< HEAD
     const resolvedStartDate = startStr || sess?.startDate || '';
     const resolvedEndDate = endStr || sess?.endDate || '';
     if (resolvedStartDate && resolvedEndDate && resolvedStartDate > resolvedEndDate) {
@@ -127,6 +166,11 @@ export async function POST(req) {
           : `${parsedStartYear} - ${parsedEndYear}`
         : `${sessionYear} - ${sessionYear + 1}`);
     const title = `${prog.name} — ${finalDuration} (${aff.name})`;
+=======
+    const sessionYear = sess?.year || new Date().getFullYear();
+    const title = `${prog.name} — ${sess?.name || sessionYear} (${aff.name})`;
+    const normalizedFeePlan = sanitizeFeePlan(feePlan);
+>>>>>>> 0b7483f (programs , homework flow)
 
     const offering = await ProgramOffering.create({
       title,
@@ -152,17 +196,7 @@ export async function POST(req) {
       admissionStartDate: admissionStartDate || '',
       admissionEndDate: admissionEndDate || '',
       seatCapacity: parseInt(seatCapacity, 10) || 60,
-      feePlan: feePlan || {
-        admissionFee: 5000,
-        tuitionFeePerTerm: 25000,
-        registrationFee: 3000,
-        labPracticalFee: 2000,
-        examFee: 2000,
-        libraryFee: 1000,
-        totalEstimate: 38000,
-        installmentsAllowed: true,
-        installmentsCount: 2
-      },
+      feePlan: normalizedFeePlan,
       documentRequirements: documentRequirements || [
         { name: 'Student Photograph', key: 'photo', required: true },
         { name: 'Student CNIC or B-Form', key: 'cnicFront', required: true },

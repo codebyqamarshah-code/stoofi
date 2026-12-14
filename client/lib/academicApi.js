@@ -56,6 +56,12 @@ export const academicApi = {
   createSession: async (data) => {
     return await api.post('/academic-program/session', data);
   },
+  updateSession: async (id, data) => {
+    return await api.put(`/academic-program/session/${id}`, data);
+  },
+  deleteSession: async (id) => {
+    return await api.delete(`/academic-program/session/${id}`);
+  },
 
   // Offerings
   getOfferings: async (params) => {

@@ -100,12 +100,14 @@ function AcademicProgramsPage() {
   });
 
   const [quickSessionModalOpen, setQuickSessionModalOpen] = useState(false);
+  const [editingSession, setEditingSession] = useState(null);
+  const [expandedFeeCardId, setExpandedFeeCardId] = useState(null);
   const [quickSessionForm, setQuickSessionForm] = useState({
-    name: '',
-    year: 2026,
-    durationYears: 4,
-    startDate: '',
-    endDate: '',
+    name: '2026-2028',
+    startYear: 2026,
+    endYear: 2028,
+    startDate: '2026-08-01',
+    endDate: '2028-06-30',
     isCurrent: false
   });
 
@@ -318,6 +320,32 @@ function AcademicProgramsPage() {
     }
   };
 
+  const calcOfferingTotal = (feePlan) => {
+    const fp = feePlan || {};
+    const customTotal = (Array.isArray(fp.customFees) ? fp.customFees : []).reduce(
+      (acc, curr) => acc + Math.max(0, Number(curr?.amount) || 0),
+      0
+    );
+    return (
+      Math.max(0, Number(fp.admissionFee || 0)) +
+      Math.max(0, Number(fp.tuitionFeePerTerm || 0)) +
+      Math.max(0, Number(fp.registrationFee || 0)) +
+      Math.max(0, Number(fp.labPracticalFee || 0)) +
+      Math.max(0, Number(fp.examFee || 0)) +
+      Math.max(0, Number(fp.libraryFee || 0)) +
+      customTotal
+    );
+  };
+
+  const formatSessionLabel = (s) => {
+    if (!s) return '';
+    const baseName = String(s.name || '').trim();
+    const yr = s.startYear || s.year;
+    if (!yr) return baseName;
+    if (baseName.includes(`(${yr})`)) return baseName;
+    return `${baseName} (${yr})`;
+  };
+
   const handleAddCustomFee = () => {
     setOfferingForm(prev => ({
       ...prev,
@@ -331,10 +359,18 @@ function AcademicProgramsPage() {
   const handleCustomFeeChange = (index, field, value) => {
     setOfferingForm(prev => {
       const list = [...(prev.feePlan?.customFees || [])];
-      list[index] = {
-        ...list[index],
-        [field]: field === 'amount' ? (parseFloat(value) || 0) : value
-      };
+      if (field === 'amount') {
+        const parsed = parseFloat(value);
+        list[index] = {
+          ...list[index],
+          amount: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+        };
+      } else {
+        list[index] = {
+          ...list[index],
+          [field]: value
+        };
+      }
       return {
         ...prev,
         feePlan: {
@@ -375,6 +411,7 @@ function AcademicProgramsPage() {
 
   const handleQuickSaveAffiliation = async (e) => {
     e.preventDefault();
+<<<<<<< HEAD
     setModalError('');
     const { data, error } = validateAffiliationInput({
       ...quickAffForm,
@@ -384,57 +421,193 @@ function AcademicProgramsPage() {
     if (error) {
       setModalError(error);
       showMsg('error', error);
+=======
+    const trimmedName = quickAffForm.name?.trim();
+    const trimmedCode = quickAffForm.code?.trim().toUpperCase();
+    if (!trimmedName || !trimmedCode) {
+      showMsg('error', 'University/Affiliation name and code are required.');
+      return;
+    }
+    const dup = affiliations.find(
+      a => a.name?.trim().toLowerCase() === trimmedName.toLowerCase() || a.code?.trim().toUpperCase() === trimmedCode
+    );
+    if (dup) {
+      showMsg('error', `Affiliation "${dup.name} (${dup.code})" already exists.`);
+>>>>>>> 0b7483f (programs , homework flow)
       return;
     }
 
     try {
       setActionLoading(true);
+<<<<<<< HEAD
       const res = await academicApi.createAffiliation(data);
       showMsg('success', 'Affiliation registered successfully!');
       const newAff = res?.data || res;
       if (newAff?._id) {
         setAffiliations(prev => [...(Array.isArray(prev) ? prev : []), newAff]);
+=======
+      const res = await academicApi.createAffiliation({
+        name: trimmedName,
+        code: trimmedCode,
+        type: quickAffForm.type || 'University',
+        validityFrom: quickAffForm.validityFrom || '',
+        validityTo: quickAffForm.validityTo || '',
+        approvalReference: quickAffForm.approvalReference || '',
+        authorizationStatus: 'Approved'
+      });
+      showMsg('success', 'Affiliation registered successfully!');
+      const newAff = res?.data || res;
+      if (newAff?._id) {
+        setAffiliations(prev => [...prev, newAff]);
+>>>>>>> 0b7483f (programs , homework flow)
         setOfferingForm(prev => ({ ...prev, affiliationId: String(newAff._id) }));
       }
       setQuickAffModalOpen(false);
       setQuickAffForm({ name: '', code: '', type: 'University', validityFrom: '', validityTo: '', approvalReference: '' });
       loadAllData();
     } catch (err) {
+<<<<<<< HEAD
       const msg = err?.response?.data?.message || err.message || 'Failed to add affiliation.';
       setModalError(msg);
       showMsg('error', msg);
+=======
+      showMsg('error', err?.response?.data?.message || err.message || 'Failed to add affiliation.');
+>>>>>>> 0b7483f (programs , homework flow)
     } finally {
       setActionLoading(false);
     }
   };
 
+  const openQuickSessionModal = (sess = null) => {
+    if (sess) {
+      const startYr = parseInt(sess.startYear ?? sess.year, 10) || 2026;
+      const rangeMatch = String(sess.name || '').match(/(\d{4})\s*-\s*(\d{4})/);
+      const endYr = parseInt(sess.endYear, 10) || (rangeMatch ? parseInt(rangeMatch[2], 10) : startYr + 2);
+      setEditingSession(sess);
+      setQuickSessionForm({
+        name: sess.name || `${startYr}-${endYr}`,
+        startYear: startYr,
+        endYear: endYr,
+        startDate: sess.startDate || `${startYr}-08-01`,
+        endDate: sess.endDate || `${endYr}-06-30`,
+        isCurrent: !!sess.isCurrent
+      });
+    } else {
+      const startYr = new Date().getFullYear();
+      const endYr = startYr + 2;
+      setEditingSession(null);
+      setQuickSessionForm({
+        name: `${startYr}-${endYr}`,
+        startYear: startYr,
+        endYear: endYr,
+        startDate: `${startYr}-08-01`,
+        endDate: `${endYr}-06-30`,
+        isCurrent: false
+      });
+    }
+    setQuickSessionModalOpen(true);
+  };
+
   const handleQuickSaveSession = async (e) => {
     e.preventDefault();
-    const yr = parseInt(quickSessionForm.year, 10) || new Date().getFullYear();
-    const dur = parseInt(quickSessionForm.durationYears, 10) || 2;
-    const endYr = yr + dur;
-    const sessName = quickSessionForm.name?.trim() || `${yr}-${endYr} (${dur} Years)`;
+    const startYr = parseInt(quickSessionForm.startYear, 10);
+    const endYr = parseInt(quickSessionForm.endYear, 10);
+
+    if (!startYr || isNaN(startYr) || startYr < 1990 || startYr > 2100) {
+      showMsg('error', 'Please enter a valid Start Year.');
+      return;
+    }
+    if (!endYr || isNaN(endYr) || endYr <= startYr) {
+      showMsg('error', 'End Year must be greater than Start Year.');
+      return;
+    }
+
+    const sessName = quickSessionForm.name?.trim() || `${startYr}-${endYr}`;
+    const duplicate = sessions.find(s => {
+      if (editingSession && String(s._id) === String(editingSession._id)) return false;
+      return (
+        String(s.name || '').trim().toLowerCase() === sessName.toLowerCase() ||
+        (Number(s.year) === startYr && Number(s.endYear) === endYr)
+      );
+    });
+    if (duplicate) {
+      showMsg('error', `Academic session "${duplicate.name}" already exists.`);
+      return;
+    }
+
     try {
       setActionLoading(true);
-      const res = await academicApi.createSession({
+      const payload = {
         name: sessName,
-        year: yr,
-        startDate: quickSessionForm.startDate || `${yr}-08-01`,
+        year: startYr,
+        startYear: startYr,
+        endYear: endYr,
+        startDate: quickSessionForm.startDate || `${startYr}-08-01`,
         endDate: quickSessionForm.endDate || `${endYr}-06-30`,
         isCurrent: !!quickSessionForm.isCurrent,
         status: 'Active'
-      });
-      showMsg('success', 'Academic session created successfully!');
-      const newSess = res?.data || res;
-      if (newSess?._id) {
-        setSessions(prev => [...prev, newSess]);
-        setOfferingForm(prev => ({ ...prev, sessionId: String(newSess._id) }));
+      };
+
+      if (editingSession) {
+        const res = await academicApi.updateSession(editingSession._id, payload);
+        showMsg('success', 'Academic session updated successfully!');
+        const updatedSess = res?.data || res;
+        if (updatedSess?._id) {
+          setSessions(prev => prev.map(s => (String(s._id) === String(updatedSess._id) ? updatedSess : s)));
+        }
+      } else {
+        const res = await academicApi.createSession(payload);
+        showMsg('success', 'Academic session created successfully!');
+        const newSess = res?.data || res;
+        if (newSess?._id) {
+          setSessions(prev => [...prev, newSess]);
+          setOfferingForm(prev => ({ ...prev, sessionId: String(newSess._id) }));
+        }
       }
-      setQuickSessionModalOpen(false);
-      setQuickSessionForm({ name: '', year: 2026, durationYears: 4, startDate: '', endDate: '', isCurrent: false });
+      setEditingSession(null);
+      const nextStart = new Date().getFullYear();
+      setQuickSessionForm({
+        name: `${nextStart}-${nextStart + 2}`,
+        startYear: nextStart,
+        endYear: nextStart + 2,
+        startDate: `${nextStart}-08-01`,
+        endDate: `${nextStart + 2}-06-30`,
+        isCurrent: false
+      });
       loadAllData();
     } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Failed to create session.');
+      showMsg('error', err?.response?.data?.message || err.message || 'Failed to save session.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteSession = async (sess) => {
+    if (!confirm(`Delete academic session "${sess.name}"?`)) return;
+    try {
+      setActionLoading(true);
+      await academicApi.deleteSession(sess._id);
+      showMsg('success', 'Academic session deleted.');
+      if (String(offeringForm.sessionId) === String(sess._id)) {
+        setOfferingForm(prev => ({ ...prev, sessionId: '' }));
+      }
+      loadAllData();
+    } catch (err) {
+      showMsg('error', err?.response?.data?.message || err.message || 'Failed to delete session.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteAffiliation = async (id, name) => {
+    if (!confirm(`Delete affiliation "${name}"?`)) return;
+    try {
+      setActionLoading(true);
+      await academicApi.deleteAffiliation(id);
+      showMsg('success', 'Affiliation deleted successfully.');
+      loadAllData();
+    } catch (err) {
+      showMsg('error', err?.response?.data?.message || err.message || 'Cannot delete affiliation.');
     } finally {
       setActionLoading(false);
     }
@@ -442,6 +615,7 @@ function AcademicProgramsPage() {
 
   const handleSaveOffering = async (e) => {
     e.preventDefault();
+<<<<<<< HEAD
     setModalError('');
     const sYrNum = extractYearNumber(offeringForm.sessionStartYear);
     const eYrNum = extractYearNumber(offeringForm.sessionEndYear);
@@ -458,19 +632,46 @@ function AcademicProgramsPage() {
       return;
     }
 
+=======
+    const rawCustomFees = Array.isArray(offeringForm.feePlan?.customFees) ? offeringForm.feePlan.customFees : [];
+    for (let i = 0; i < rawCustomFees.length; i++) {
+      const cf = rawCustomFees[i];
+      const amt = Number(cf?.amount);
+      if (!Number.isFinite(amt) || amt < 0) {
+        showMsg('error', `Custom fee #${i + 1} amount cannot be negative or invalid.`);
+        return;
+      }
+      if (!String(cf?.name || '').trim() && amt > 0) {
+        showMsg('error', `Please enter a name for custom fee #${i + 1}.`);
+        return;
+      }
+    }
+
+    const cleanedCustomFees = rawCustomFees
+      .filter(f => String(f?.name || '').trim())
+      .map(f => ({
+        name: String(f.name).trim(),
+        amount: Math.max(0, Number(f.amount) || 0)
+      }));
+
+>>>>>>> 0b7483f (programs , homework flow)
     try {
       setActionLoading(true);
-      const customFeesTotal = (offeringForm.feePlan?.customFees || []).reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-      const total = Number(offeringForm.feePlan.admissionFee || 0) +
-        Number(offeringForm.feePlan.tuitionFeePerTerm || 0) +
-        Number(offeringForm.feePlan.registrationFee || 0) +
-        Number(offeringForm.feePlan.labPracticalFee || 0) +
-        Number(offeringForm.feePlan.examFee || 0) +
-        Number(offeringForm.feePlan.libraryFee || 0) +
-        customFeesTotal;
+      const nextFeePlan = {
+        ...offeringForm.feePlan,
+        admissionFee: Math.max(0, Number(offeringForm.feePlan?.admissionFee || 0)),
+        tuitionFeePerTerm: Math.max(0, Number(offeringForm.feePlan?.tuitionFeePerTerm || 0)),
+        registrationFee: Math.max(0, Number(offeringForm.feePlan?.registrationFee || 0)),
+        labPracticalFee: Math.max(0, Number(offeringForm.feePlan?.labPracticalFee || 0)),
+        examFee: Math.max(0, Number(offeringForm.feePlan?.examFee || 0)),
+        libraryFee: Math.max(0, Number(offeringForm.feePlan?.libraryFee || 0)),
+        customFees: cleanedCustomFees
+      };
+      nextFeePlan.totalEstimate = calcOfferingTotal(nextFeePlan);
 
       const payload = {
         ...offeringForm,
+<<<<<<< HEAD
         sessionYear: sYrNum,
         sessionStartDate: String(sYrNum),
         sessionEndDate: String(eYrNum),
@@ -479,6 +680,9 @@ function AcademicProgramsPage() {
           ...offeringForm.feePlan,
           totalEstimate: total
         }
+=======
+        feePlan: nextFeePlan
+>>>>>>> 0b7483f (programs , homework flow)
       };
 
       if (editingItem) {
@@ -955,8 +1159,13 @@ function AcademicProgramsPage() {
                           <span className="font-bold text-zinc-950 text-right line-clamp-1">{off.affiliationName}</span>
                         </div>
                         <div className="flex items-center justify-between text-zinc-700 font-medium">
+<<<<<<< HEAD
                           <span className="text-zinc-500">Duration & Campus:</span>
                           <span className="font-bold text-zinc-950">{normalizeProgramDuration(off.duration) || off.duration || '2 Year'} · {off.campusName || 'Main Campus'}</span>
+=======
+                          <span className="text-zinc-500">Session & Campus:</span>
+                          <span className="font-bold text-zinc-950">{off.sessionName} · {off.campusName || 'Main Campus'}</span>
+>>>>>>> 0b7483f (programs , homework flow)
                         </div>
                         {(off.sessionStartDate || off.sessionEndDate || off.sessionName || off.sessionYear) && (
                           <div className="flex items-center justify-between text-zinc-700 font-medium">
@@ -966,8 +1175,34 @@ function AcademicProgramsPage() {
                         )}
                         <div className="flex items-center justify-between text-zinc-700 font-medium">
                           <span className="text-zinc-500">Est. Total Fee:</span>
-                          <span className="font-black text-emerald-700">Rs. {Number(off.feePlan?.totalEstimate || 0).toLocaleString()}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-black text-emerald-700">Rs. {Number(off.feePlan?.totalEstimate ?? calcOfferingTotal(off.feePlan)).toLocaleString()}</span>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedFeeCardId(prev => (prev === off._id ? null : off._id))}
+                              className="text-[11px] font-bold text-[#084A86] hover:underline cursor-pointer"
+                            >
+                              {expandedFeeCardId === off._id ? 'Hide Breakdown' : 'Breakdown'}
+                            </button>
+                          </div>
                         </div>
+
+                        {expandedFeeCardId === off._id && (
+                          <div className="mt-2 p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1 text-[11px]">
+                            <div className="flex justify-between"><span className="text-zinc-500">Admission Fee</span><span className="font-bold text-zinc-900">Rs. {Number(off.feePlan?.admissionFee || 0).toLocaleString()}</span></div>
+                            <div className="flex justify-between"><span className="text-zinc-500">Tuition Fee / Term</span><span className="font-bold text-zinc-900">Rs. {Number(off.feePlan?.tuitionFeePerTerm || 0).toLocaleString()}</span></div>
+                            <div className="flex justify-between"><span className="text-zinc-500">Registration Fee</span><span className="font-bold text-zinc-900">Rs. {Number(off.feePlan?.registrationFee || 0).toLocaleString()}</span></div>
+                            <div className="flex justify-between"><span className="text-zinc-500">Lab / Practical Fee</span><span className="font-bold text-zinc-900">Rs. {Number(off.feePlan?.labPracticalFee || 0).toLocaleString()}</span></div>
+                            <div className="flex justify-between"><span className="text-zinc-500">Exam Fee</span><span className="font-bold text-zinc-900">Rs. {Number(off.feePlan?.examFee || 0).toLocaleString()}</span></div>
+                            <div className="flex justify-between"><span className="text-zinc-500">Library Fee</span><span className="font-bold text-zinc-900">Rs. {Number(off.feePlan?.libraryFee || 0).toLocaleString()}</span></div>
+                            {Array.isArray(off.feePlan?.customFees) && off.feePlan.customFees.map((cf, idx) => (
+                              <div key={idx} className="flex justify-between text-[#084A86]">
+                                <span>{cf.name} (Other)</span>
+                                <span className="font-bold">Rs. {Number(cf.amount || 0).toLocaleString()}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       {/* Capacity Progress Bar */}
@@ -1204,6 +1439,7 @@ function AcademicProgramsPage() {
                         {a.authorizationStatus}
                       </span>
                     </td>
+<<<<<<< HEAD
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex items-center justify-end gap-1">
                         <button
@@ -1222,6 +1458,23 @@ function AcademicProgramsPage() {
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
+=======
+                    <td className="px-4 py-3.5 text-right space-x-1">
+                      <button
+                        onClick={() => openAffiliationModal(a)}
+                        className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+                        title="Edit"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteAffiliation(a._id, a.name)}
+                        className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-600 cursor-pointer"
+                        title="Delete"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+>>>>>>> 0b7483f (programs , homework flow)
                     </td>
                   </tr>
                 ))}
@@ -1318,7 +1571,16 @@ function AcademicProgramsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-900 mb-1">Affiliation / Awarding Body *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-zinc-900">Affiliation / Awarding Body *</label>
+                    <button
+                      type="button"
+                      onClick={() => setQuickAffModalOpen(true)}
+                      className="text-[11px] font-bold text-[#084A86] hover:underline flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" /> Add Affiliation
+                    </button>
+                  </div>
                   <select
                     value={offeringForm.affiliationId}
                     onChange={e => setOfferingForm(prev => ({ ...prev, affiliationId: e.target.value }))}
@@ -1335,7 +1597,20 @@ function AcademicProgramsPage() {
                 </div>
 
                 <div>
+<<<<<<< HEAD
                   <label className="block text-xs font-bold text-zinc-900 mb-1">Program Duration *</label>
+=======
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-zinc-900">Academic Session *</label>
+                    <button
+                      type="button"
+                      onClick={() => openQuickSessionModal()}
+                      className="text-[11px] font-bold text-[#084A86] hover:underline flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" /> Add / Manage Session
+                    </button>
+                  </div>
+>>>>>>> 0b7483f (programs , homework flow)
                   <select
                     value={offeringForm.duration}
                     onChange={e => {
@@ -1353,8 +1628,14 @@ function AcademicProgramsPage() {
                     required
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
                   >
+<<<<<<< HEAD
                     {PROGRAM_DURATION_OPTIONS.map(dur => (
                       <option key={dur} value={dur}>{dur}</option>
+=======
+                    <option value="">-- Choose Session --</option>
+                    {safeSessions.map(s => (
+                      <option key={s._id} value={s._id}>{formatSessionLabel(s)} {s.isCurrent ? '★ Current' : ''}</option>
+>>>>>>> 0b7483f (programs , homework flow)
                     ))}
                   </select>
                 </div>
@@ -1447,20 +1728,30 @@ function AcademicProgramsPage() {
 
               {/* Fee Plan Configuration */}
               <div className="bg-zinc-50 p-4 rounded-2xl border border-zinc-200 space-y-3">
-                <h4 className="text-xs font-black uppercase text-zinc-900 tracking-wider flex items-center gap-1.5">
-                  <CreditCard className="h-4 w-4 text-emerald-700" />
-                  Fee Structure & Plan (PKR)
-                </h4>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h4 className="text-xs font-black uppercase text-zinc-900 tracking-wider flex items-center gap-1.5">
+                    <CreditCard className="h-4 w-4 text-emerald-700" />
+                    Fee Structure & Plan (PKR)
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={handleAddCustomFee}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200 hover:border-[#084A86] text-[#084A86] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Other Fee
+                  </button>
+                </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-zinc-600 mb-1">Admission Fee</label>
                     <input
                       type="number"
+                      min="0"
                       value={offeringForm?.feePlan?.admissionFee ?? 0}
                       onChange={e => setOfferingForm(prev => ({
                         ...prev,
-                        feePlan: { ...(prev.feePlan || {}), admissionFee: parseFloat(e.target.value) || 0 }
+                        feePlan: { ...(prev.feePlan || {}), admissionFee: Math.max(0, parseFloat(e.target.value) || 0) }
                       }))}
                       className="w-full bg-white border border-zinc-200 px-3 py-2 rounded-xl text-xs font-bold text-zinc-950"
                     />
@@ -1470,10 +1761,11 @@ function AcademicProgramsPage() {
                     <label className="block text-[11px] font-bold text-zinc-600 mb-1">Tuition Fee / Term</label>
                     <input
                       type="number"
+                      min="0"
                       value={offeringForm?.feePlan?.tuitionFeePerTerm ?? 0}
                       onChange={e => setOfferingForm(prev => ({
                         ...prev,
-                        feePlan: { ...(prev.feePlan || {}), tuitionFeePerTerm: parseFloat(e.target.value) || 0 }
+                        feePlan: { ...(prev.feePlan || {}), tuitionFeePerTerm: Math.max(0, parseFloat(e.target.value) || 0) }
                       }))}
                       className="w-full bg-white border border-zinc-200 px-3 py-2 rounded-xl text-xs font-bold text-zinc-950"
                     />
@@ -1483,10 +1775,11 @@ function AcademicProgramsPage() {
                     <label className="block text-[11px] font-bold text-zinc-600 mb-1">Registration Fee</label>
                     <input
                       type="number"
+                      min="0"
                       value={offeringForm?.feePlan?.registrationFee ?? 0}
                       onChange={e => setOfferingForm(prev => ({
                         ...prev,
-                        feePlan: { ...(prev.feePlan || {}), registrationFee: parseFloat(e.target.value) || 0 }
+                        feePlan: { ...(prev.feePlan || {}), registrationFee: Math.max(0, parseFloat(e.target.value) || 0) }
                       }))}
                       className="w-full bg-white border border-zinc-200 px-3 py-2 rounded-xl text-xs font-bold text-zinc-950"
                     />
@@ -1496,10 +1789,11 @@ function AcademicProgramsPage() {
                     <label className="block text-[11px] font-bold text-zinc-600 mb-1">Lab / Practical Fee</label>
                     <input
                       type="number"
+                      min="0"
                       value={offeringForm?.feePlan?.labPracticalFee ?? 0}
                       onChange={e => setOfferingForm(prev => ({
                         ...prev,
-                        feePlan: { ...(prev.feePlan || {}), labPracticalFee: parseFloat(e.target.value) || 0 }
+                        feePlan: { ...(prev.feePlan || {}), labPracticalFee: Math.max(0, parseFloat(e.target.value) || 0) }
                       }))}
                       className="w-full bg-white border border-zinc-200 px-3 py-2 rounded-xl text-xs font-bold text-zinc-950"
                     />
@@ -1509,10 +1803,11 @@ function AcademicProgramsPage() {
                     <label className="block text-[11px] font-bold text-zinc-600 mb-1">Exam Fee</label>
                     <input
                       type="number"
+                      min="0"
                       value={offeringForm?.feePlan?.examFee ?? 0}
                       onChange={e => setOfferingForm(prev => ({
                         ...prev,
-                        feePlan: { ...(prev.feePlan || {}), examFee: parseFloat(e.target.value) || 0 }
+                        feePlan: { ...(prev.feePlan || {}), examFee: Math.max(0, parseFloat(e.target.value) || 0) }
                       }))}
                       className="w-full bg-white border border-zinc-200 px-3 py-2 rounded-xl text-xs font-bold text-zinc-950"
                     />
@@ -1522,27 +1817,61 @@ function AcademicProgramsPage() {
                     <label className="block text-[11px] font-bold text-zinc-600 mb-1">Library Fee</label>
                     <input
                       type="number"
+                      min="0"
                       value={offeringForm?.feePlan?.libraryFee ?? 0}
                       onChange={e => setOfferingForm(prev => ({
                         ...prev,
-                        feePlan: { ...(prev.feePlan || {}), libraryFee: parseFloat(e.target.value) || 0 }
+                        feePlan: { ...(prev.feePlan || {}), libraryFee: Math.max(0, parseFloat(e.target.value) || 0) }
                       }))}
                       className="w-full bg-white border border-zinc-200 px-3 py-2 rounded-xl text-xs font-bold text-zinc-950"
                     />
                   </div>
                 </div>
 
-                <div className="pt-2 flex items-center justify-between text-xs font-bold">
+                {/* Custom / Additional Fees */}
+                {Array.isArray(offeringForm?.feePlan?.customFees) && offeringForm.feePlan.customFees.length > 0 && (
+                  <div className="pt-2 border-t border-zinc-200/80 space-y-2">
+                    <p className="text-[11px] font-bold text-zinc-600 uppercase tracking-wider">Custom / Additional Fees</p>
+                    {offeringForm.feePlan.customFees.map((cf, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <div className="col-span-6">
+                          <input
+                            type="text"
+                            placeholder="Fee name (e.g. Clinical / Uniform Fee)"
+                            value={cf.name || ''}
+                            onChange={e => handleCustomFeeChange(idx, 'name', e.target.value)}
+                            className="w-full bg-white border border-zinc-200 px-3 py-2 rounded-xl text-xs font-bold text-zinc-950"
+                          />
+                        </div>
+                        <div className="col-span-4">
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="Amount (PKR)"
+                            value={cf.amount ?? 0}
+                            onChange={e => handleCustomFeeChange(idx, 'amount', e.target.value)}
+                            className="w-full bg-white border border-zinc-200 px-3 py-2 rounded-xl text-xs font-bold text-zinc-950"
+                          />
+                        </div>
+                        <div className="col-span-2 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCustomFee(idx)}
+                            className="p-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Remove Fee"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-zinc-200/80 flex items-center justify-between text-xs font-bold">
                   <span className="text-zinc-600">Calculated Total Estimate:</span>
                   <span className="text-sm font-black text-emerald-800">
-                    Rs. {(
-                      Number(offeringForm?.feePlan?.admissionFee || 0) +
-                      Number(offeringForm?.feePlan?.tuitionFeePerTerm || 0) +
-                      Number(offeringForm?.feePlan?.registrationFee || 0) +
-                      Number(offeringForm?.feePlan?.labPracticalFee || 0) +
-                      Number(offeringForm?.feePlan?.examFee || 0) +
-                      Number(offeringForm?.feePlan?.libraryFee || 0)
-                    ).toLocaleString()}
+                    Rs. {calcOfferingTotal(offeringForm?.feePlan).toLocaleString()}
                   </span>
                 </div>
               </div>
@@ -1619,9 +1948,20 @@ function AcademicProgramsPage() {
                     onChange={e => setQuickAffForm(prev => ({ ...prev, type: e.target.value }))}
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
                   >
+<<<<<<< HEAD
                     {AFFILIATION_ORGANIZATION_TYPES.map(orgType => (
                       <option key={orgType} value={orgType}>{orgType}</option>
                     ))}
+=======
+                    <option value="University">University</option>
+                    <option value="Board of Intermediate & Secondary Education">BISE Board</option>
+                    <option value="Technical Board">Technical Board</option>
+                    <option value="Council">Council</option>
+                    <option value="Medical Council">Medical Council</option>
+                    <option value="Pharmacy Council">Pharmacy Council</option>
+                    <option value="Nursing Council">Nursing Council</option>
+                    <option value="Autonomous Body">Autonomous Body</option>
+>>>>>>> 0b7483f (programs , homework flow)
                   </select>
                 </div>
               </div>
@@ -1680,123 +2020,234 @@ function AcademicProgramsPage() {
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────────
-          QUICK MODAL: ADD ACADEMIC SESSION (MULTI-YEAR SUPPORT)
+          QUICK MODAL: ADD / MANAGE ACADEMIC SESSIONS (FLEXIBLE MULTI-YEAR SUPPORT)
       ────────────────────────────────────────────────────────────────────────────── */}
       {quickSessionModalOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-zinc-200 overflow-hidden">
+        <div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-zinc-200 overflow-hidden my-8">
             <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between bg-zinc-50">
               <h3 className="text-base font-bold text-zinc-950 flex items-center gap-2">
                 <Calendar className="h-5 w-5 text-[#084A86]" />
-                Add Academic Session
+                {editingSession ? 'Edit Academic Session' : 'Manage Academic Sessions'}
               </h3>
               <button 
                 type="button" 
-                onClick={() => setQuickSessionModalOpen(false)} 
-                className="text-zinc-400 hover:text-zinc-900 font-bold"
+                onClick={() => { setQuickSessionModalOpen(false); setEditingSession(null); }} 
+                className="text-zinc-400 hover:text-zinc-900 font-bold cursor-pointer"
               >✕</button>
             </div>
 
-            <form onSubmit={handleQuickSaveSession} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+            <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+              <form onSubmit={handleQuickSaveSession} className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900 mb-1">Start Year *</label>
+                    <input
+                      type="number"
+                      min="1990"
+                      max="2100"
+                      value={quickSessionForm.startYear}
+                      onChange={e => {
+                        const startYr = parseInt(e.target.value, 10) || '';
+                        const currentEnd = parseInt(quickSessionForm.endYear, 10);
+                        const prevStart = parseInt(quickSessionForm.startYear, 10) || 2026;
+                        const span = currentEnd > prevStart ? (currentEnd - prevStart) : 2;
+                        const nextEnd = startYr ? startYr + span : quickSessionForm.endYear;
+                        setQuickSessionForm(prev => ({
+                          ...prev,
+                          startYear: startYr,
+                          endYear: nextEnd,
+                          name: startYr && nextEnd ? `${startYr}-${nextEnd}` : prev.name,
+                          startDate: startYr ? `${startYr}-08-01` : prev.startDate,
+                          endDate: nextEnd ? `${nextEnd}-06-30` : prev.endDate
+                        }));
+                      }}
+                      required
+                      className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900 mb-1">End Year *</label>
+                    <input
+                      type="number"
+                      min="1991"
+                      max="2110"
+                      value={quickSessionForm.endYear}
+                      onChange={e => {
+                        const endYr = parseInt(e.target.value, 10) || '';
+                        const startYr = parseInt(quickSessionForm.startYear, 10);
+                        setQuickSessionForm(prev => ({
+                          ...prev,
+                          endYear: endYr,
+                          name: startYr && endYr ? `${startYr}-${endYr}` : prev.name,
+                          endDate: endYr ? `${endYr}-06-30` : prev.endDate
+                        }));
+                      }}
+                      required
+                      className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
+                    />
+                  </div>
+                </div>
+
+                {/* Quick duration presets */}
                 <div>
-                  <label className="block text-xs font-bold text-zinc-900 mb-1">Start Year *</label>
+                  <span className="block text-[11px] font-bold text-zinc-500 mb-1.5">Quick Duration Presets</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[1, 2, 3, 4, 5].map(dur => {
+                      const sYr = parseInt(quickSessionForm.startYear, 10) || 2026;
+                      const isSelected = Number(quickSessionForm.endYear) - sYr === dur;
+                      return (
+                        <button
+                          key={dur}
+                          type="button"
+                          onClick={() => {
+                            const nextEnd = sYr + dur;
+                            setQuickSessionForm(prev => ({
+                              ...prev,
+                              endYear: nextEnd,
+                              name: `${sYr}-${nextEnd}`,
+                              startDate: `${sYr}-08-01`,
+                              endDate: `${nextEnd}-06-30`
+                            }));
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#084A86] text-white border-[#084A86]'
+                              : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                          }`}
+                        >
+                          {dur} {dur === 1 ? 'Year' : 'Years'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {Number(quickSessionForm.endYear) <= Number(quickSessionForm.startYear) && (
+                  <p className="text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                    End Year must be greater than Start Year.
+                  </p>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-zinc-900">Session Label *</label>
+                    {Number(quickSessionForm.endYear) > Number(quickSessionForm.startYear) && (
+                      <span className="text-[11px] font-bold text-emerald-700">
+                        Dropdown preview: {(quickSessionForm.name || `${quickSessionForm.startYear}-${quickSessionForm.endYear}`)} ({quickSessionForm.startYear}) · {Number(quickSessionForm.endYear) - Number(quickSessionForm.startYear)} yr
+                      </span>
+                    )}
+                  </div>
                   <input
-                    type="number"
-                    min="2000"
-                    max="2050"
-                    value={quickSessionForm.year}
-                    onChange={e => {
-                      const yr = parseInt(e.target.value, 10) || 2026;
-                      const dur = parseInt(quickSessionForm.durationYears, 10) || 2;
-                      setQuickSessionForm(prev => ({
-                        ...prev,
-                        year: yr,
-                        name: `${yr}-${yr + dur} (${dur} Years)`,
-                        startDate: `${yr}-08-01`,
-                        endDate: `${yr + dur}-06-30`
-                      }));
-                    }}
+                    type="text"
+                    placeholder="e.g. 2026-2030"
+                    value={quickSessionForm.name}
+                    onChange={e => setQuickSessionForm(prev => ({ ...prev, name: e.target.value }))}
                     required
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-zinc-900 mb-1">Duration / Span</label>
-                  <select
-                    value={quickSessionForm.durationYears}
-                    onChange={e => {
-                      const dur = parseInt(e.target.value, 10) || 2;
-                      const yr = parseInt(quickSessionForm.year, 10) || 2026;
-                      setQuickSessionForm(prev => ({
-                        ...prev,
-                        durationYears: dur,
-                        name: `${yr}-${yr + dur} (${dur} Years)`,
-                        endDate: `${yr + dur}-06-30`
-                      }));
-                    }}
-                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900 mb-1">Start Date</label>
+                    <input
+                      type="date"
+                      value={quickSessionForm.startDate}
+                      onChange={e => setQuickSessionForm(prev => ({ ...prev, startDate: e.target.value }))}
+                      className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-900 mb-1">End Date</label>
+                    <input
+                      type="date"
+                      value={quickSessionForm.endDate}
+                      onChange={e => setQuickSessionForm(prev => ({ ...prev, endDate: e.target.value }))}
+                      className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-bold text-zinc-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!!quickSessionForm.isCurrent}
+                    onChange={e => setQuickSessionForm(prev => ({ ...prev, isCurrent: e.target.checked }))}
+                    className="h-4 w-4 rounded border-zinc-300 accent-[#084A86]"
+                  />
+                  Mark as Current Active Session
+                </label>
+
+                <div className="pt-1 flex items-center justify-end gap-2">
+                  {editingSession && (
+                    <button
+                      type="button"
+                      onClick={() => openQuickSessionModal(null)}
+                      className="px-3.5 py-2 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                    >
+                      New Session
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => { setQuickSessionModalOpen(false); setEditingSession(null); }}
+                    className="px-4 py-2 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
                   >
-                    <option value={1}>1 Year (Certificate)</option>
-                    <option value={2}>2 Years (F.Sc / Dip / Assoc)</option>
-                    <option value={3}>3 Years (Diploma)</option>
-                    <option value={4}>4 Years (BS Degree)</option>
-                    <option value={5}>5 Years (Pharm-D / DPT)</option>
-                  </select>
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={actionLoading || Number(quickSessionForm.endYear) <= Number(quickSessionForm.startYear)}
+                    className="bg-[#084A86] hover:bg-[#073d6e] text-white px-5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {actionLoading ? 'Saving...' : editingSession ? 'Update Session' : 'Add Session'}
+                  </button>
                 </div>
-              </div>
+              </form>
 
-              <div>
-                <label className="block text-xs font-bold text-zinc-900 mb-1">Session Display Name *</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 2026-2030 (4 Years)"
-                  value={quickSessionForm.name}
-                  onChange={e => setQuickSessionForm(prev => ({ ...prev, name: e.target.value }))}
-                  required
-                  className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-zinc-900 mb-1">Start Date</label>
-                  <input
-                    type="date"
-                    value={quickSessionForm.startDate}
-                    onChange={e => setQuickSessionForm(prev => ({ ...prev, startDate: e.target.value }))}
-                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold"
-                  />
+              {/* Existing Sessions List */}
+              {safeSessions.length > 0 && (
+                <div className="pt-4 border-t border-zinc-200 space-y-2">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-zinc-500">
+                    Existing Sessions ({safeSessions.length})
+                  </h4>
+                  <div className="max-h-44 overflow-y-auto divide-y divide-zinc-100 border border-zinc-200 rounded-2xl">
+                    {safeSessions.map(s => (
+                      <div key={s._id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs bg-white">
+                        <div>
+                          <span className="font-bold text-zinc-950">{formatSessionLabel(s)}</span>
+                          {s.isCurrent && (
+                            <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Current
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openQuickSessionModal(s)}
+                            className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+                            title="Edit Session"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSession(s)}
+                            className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-600 cursor-pointer"
+                            title="Delete Session"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-zinc-900 mb-1">End Date</label>
-                  <input
-                    type="date"
-                    value={quickSessionForm.endDate}
-                    onChange={e => setQuickSessionForm(prev => ({ ...prev, endDate: e.target.value }))}
-                    className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setQuickSessionModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="bg-[#084A86] hover:bg-[#073d6e] text-white px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {actionLoading ? 'Saving...' : 'Add Session'}
-                </button>
-              </div>
-            </form>
+              )}
+            </div>
           </div>
         </div>
       )}

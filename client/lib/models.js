@@ -922,7 +922,21 @@ const affiliationSchema = new mongoose.Schema({
   code: { type: String, required: true, trim: true, uppercase: true, unique: true },
   type: { 
     type: String, 
+<<<<<<< HEAD
     enum: ['Technical Board', 'Board', 'Board of Intermediate & Secondary Education', 'University', 'Council', 'Vocational Agency', 'Institute', 'Autonomous Body'], 
+=======
+    enum: [
+      'University',
+      'Board of Intermediate & Secondary Education',
+      'Technical Board',
+      'Council',
+      'Medical Council',
+      'Pharmacy Council',
+      'Nursing Council',
+      'Vocational Agency',
+      'Autonomous Body'
+    ], 
+>>>>>>> 0b7483f (programs , homework flow)
     default: 'Technical Board' 
   },
   approvalReference: { type: String, default: '' },
@@ -958,6 +972,8 @@ export const Campus = mongoose.models.Campus || mongoose.model('Campus', campusS
 const academicSessionSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   year: { type: Number, required: true },
+  startYear: { type: Number },
+  endYear: { type: Number },
   startDate: { type: String, default: '' },
   endDate: { type: String, default: '' },
   isCurrent: { type: Boolean, default: false },
@@ -1909,6 +1925,7 @@ export const PostalReceive = mongoose.models.PostalReceive || mongoose.model('Po
 
 // --- HOMEWORK ---
 const homeworkSchema = new mongoose.Schema({
+  title: { type: String, trim: true, default: '' },
   className: { type: String, required: true },
   section: { type: String, default: 'All' },
   subject: { type: String, required: true },
@@ -1916,7 +1933,12 @@ const homeworkSchema = new mongoose.Schema({
   submissionDate: { type: Date },
   marks: { type: Number, default: 0 },
   file: { type: String, default: '' },
+  fileData: { type: String, default: '' },
+  fileName: { type: String, default: '' },
+  fileMimeType: { type: String, default: '' },
+  fileSize: { type: Number, default: 0 },
   description: { type: String, required: true },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   completedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   evaluations: [{
     studentId: { type: String },

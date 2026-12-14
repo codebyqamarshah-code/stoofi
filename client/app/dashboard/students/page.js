@@ -50,6 +50,8 @@ export default function StudentListPage() {
   const [loading, setLoading] = useState(true);
 
   const [quickSearch, setQuickSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [apiError, setApiError] = useState('');
   
   // Filters
   const [academicYear, setAcademicYear] = useState('');
@@ -135,15 +137,17 @@ export default function StudentListPage() {
     }
   };
 
-  const fetchData = async (overrideFilters, targetPage) => {
+  const fetchData = async (overrideFilters, targetPage, overrideSearch) => {
     const curId = ++fetchReqId.current;
     setLoading(true);
+    setApiError('');
     const active = overrideFilters !== undefined ? overrideFilters : appliedFilters;
     const curPage = targetPage !== undefined ? targetPage : page;
+    const activeSearch = overrideSearch !== undefined ? overrideSearch : debouncedSearch;
     try {
       const params = { page: curPage, limit };
-      if (quickSearch && quickSearch.trim()) {
-        params.search = quickSearch.trim();
+      if (activeSearch && activeSearch.trim()) {
+        params.search = activeSearch.trim();
       }
       if (active.academicYear && active.academicYear !== 'All' && active.academicYear !== 'All Years') {
         params.academicYear = active.academicYear;
@@ -153,9 +157,11 @@ export default function StudentListPage() {
       if (active.nameFilter && active.nameFilter.trim()) params.name = active.nameFilter.trim();
       if (active.rollFilter && active.rollFilter.trim()) params.rollNo = active.rollFilter.trim();
 
+      let stuError = null;
       let [stuRes, classRes, secRes] = await Promise.all([
         api.get('/student', { params }).catch(err => {
           console.error('Fetch students error:', err);
+          stuError = err;
           return null;
         }),
         api.get('/class').catch(() => null),
@@ -169,7 +175,10 @@ export default function StudentListPage() {
       if (!stuRes) {
         await new Promise(r => setTimeout(r, 600));
         if (curId !== fetchReqId.current) return;
-        stuRes = await api.get('/student', { params }).catch(() => null);
+        stuRes = await api.get('/student', { params }).catch(err => {
+          stuError = err;
+          return null;
+        });
       }
 
       if (curId !== fetchReqId.current) return;
@@ -195,13 +204,16 @@ export default function StudentListPage() {
         setStudents(list);
         if (stuRes?.pagination) {
           setTotalPages(stuRes.pagination.totalPages || 1);
-          setTotalRecords(stuRes.pagination.total || list.length);
+          setTotalRecords(stuRes.pagination.total ?? list.length);
         } else {
           setTotalRecords(list.length);
           setTotalPages(Math.ceil(list.length / limit) || 1);
         }
       } else {
         setStudents([]);
+        setTotalRecords(0);
+        setTotalPages(1);
+        setApiError(stuError?.response?.data?.message || stuError?.message || 'Failed to load student records. Please try again.');
       }
 
       if (classRes?.success && Array.isArray(classRes.data) && classRes.data.length > 0) {
@@ -217,6 +229,7 @@ export default function StudentListPage() {
     } catch (error) {
       if (curId === fetchReqId.current) {
         console.error('Student fetch error:', error);
+        setApiError(error?.message || 'Unexpected error while fetching students.');
       }
     } finally {
       if (curId === fetchReqId.current) {
@@ -227,7 +240,7 @@ export default function StudentListPage() {
 
   useEffect(() => {
     fetchData();
-  }, [page, limit, appliedFilters]);
+  }, [page, limit, appliedFilters, debouncedSearch]);
 
   useEffect(() => {
     if (isFirstSearchRender.current) {
@@ -236,13 +249,14 @@ export default function StudentListPage() {
     }
     const timer = setTimeout(() => {
       setPage(1);
-      fetchData(undefined, 1);
+      setDebouncedSearch(quickSearch);
     }, 350);
     return () => clearTimeout(timer);
   }, [quickSearch]);
 
   const handleSearch = () => {
     setPage(1);
+    setDebouncedSearch(quickSearch);
     const newFilters = { academicYear, classFilter, sectionFilter, nameFilter, rollFilter };
     setAppliedFilters(newFilters);
   };
@@ -254,6 +268,7 @@ export default function StudentListPage() {
     setNameFilter('');
     setRollFilter('');
     setQuickSearch('');
+    setDebouncedSearch('');
     setPage(1);
     setAppliedFilters({ academicYear: '', classFilter: '', sectionFilter: '', nameFilter: '', rollFilter: '' });
   };
@@ -446,7 +461,7 @@ export default function StudentListPage() {
           <div className="flex items-center gap-3">
             <h2 className="text-base font-bold text-zinc-900">Student List</h2>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-700 border border-zinc-200">
-              {displayStudents.length} {displayStudents.length === 1 ? 'Record' : 'Records'}
+              {totalRecords} {totalRecords === 1 ? 'Record' : 'Records'}
             </span>
           </div>
           
@@ -454,11 +469,25 @@ export default function StudentListPage() {
             <div className="relative w-full sm:w-auto">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
               <Input 
-                placeholder="QUICK SEARCH" 
+                placeholder="QUICK SEARCH (Name, ID, Email, Phone)" 
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
-                className="pl-9 w-full sm:w-[200px] bg-white border-zinc-200 text-zinc-900 text-xs font-semibold rounded-xl"
+                className="pl-9 pr-8 w-full sm:w-[250px] bg-white border-zinc-200 text-zinc-900 text-xs font-semibold rounded-xl"
               />
+              {quickSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickSearch('');
+                    setDebouncedSearch('');
+                    setPage(1);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                  title="Clear Search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
             
             <div className="flex justify-end max-w-full overflow-x-auto">
@@ -466,6 +495,13 @@ export default function StudentListPage() {
             </div>
           </div>
         </div>
+
+        {apiError && (
+          <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-200 text-xs font-bold text-rose-700 flex items-center justify-between">
+            <span>{apiError}</span>
+            <button type="button" onClick={() => fetchData()} className="underline cursor-pointer">Retry</button>
+          </div>
+        )}
         
         {/* Bulk Action Bar */}
         {selectedStudentIds.length > 0 && (
@@ -636,7 +672,7 @@ export default function StudentListPage() {
           </table>
         </div>
         <div className="p-4 border-t border-zinc-200 flex items-center justify-between text-xs text-zinc-600 font-medium">
-          <div>Showing {(page - 1) * limit + 1} to {Math.min(page * limit, totalRecords)} of {totalRecords} entries</div>
+          <div>Showing {totalRecords === 0 ? 0 : (page - 1) * limit + 1} to {Math.min(page * limit, totalRecords)} of {totalRecords} entries</div>
           <div className="flex items-center gap-1">
             <Button 
               variant="outline" 

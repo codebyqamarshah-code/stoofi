@@ -5,6 +5,8 @@ import { Affiliation, ProgramOffering, StudentEnrollment } from '@/lib/models';
 import { buildAffiliationPayload } from '@/lib/academicUtils';
 import { authenticateRequest } from '@/lib/authGuard';
 
+const escapeRegex = (val) => String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export async function PUT(req, { params }) {
   try {
     const { error: authError } = await authenticateRequest(req, {
@@ -24,6 +26,7 @@ export async function PUT(req, { params }) {
     }
 
     const body = await req.json();
+<<<<<<< HEAD
     const { data, error } = buildAffiliationPayload(body, { partial: true });
     if (error) {
       return NextResponse.json({ success: false, message: error }, { status: 400 });
@@ -41,10 +44,34 @@ export async function PUT(req, { params }) {
         return NextResponse.json(
           { success: false, message: `An affiliation with code "${data.code}" already exists.` },
           { status: 400 }
+=======
+    const updatePayload = { ...body };
+    if (updatePayload.name !== undefined) {
+      updatePayload.name = String(updatePayload.name).trim();
+    }
+    if (updatePayload.code !== undefined) {
+      updatePayload.code = String(updatePayload.code).trim().toUpperCase();
+    }
+
+    if (updatePayload.name || updatePayload.code) {
+      const orChecks = [];
+      if (updatePayload.name) {
+        orChecks.push({ name: { $regex: `^${escapeRegex(updatePayload.name)}$`, $options: 'i' } });
+      }
+      if (updatePayload.code) {
+        orChecks.push({ code: updatePayload.code });
+      }
+      const duplicate = await Affiliation.findOne({ _id: { $ne: id }, $or: orChecks }).lean();
+      if (duplicate) {
+        return NextResponse.json(
+          { success: false, message: `Another affiliation already uses "${duplicate.name}" or "${duplicate.code}".` },
+          { status: 409 }
+>>>>>>> 0b7483f (programs , homework flow)
         );
       }
     }
 
+<<<<<<< HEAD
     const aff = await Affiliation.findByIdAndUpdate(id, data, { new: true, runValidators: true });
     if (!aff) return NextResponse.json({ success: false, message: 'Affiliation not found.' }, { status: 404 });
 
@@ -53,6 +80,16 @@ export async function PUT(req, { params }) {
         ProgramOffering.updateMany({ affiliationId: id }, { $set: { affiliationName: aff.name } }),
         StudentEnrollment.updateMany({ affiliationId: id }, { $set: { affiliationName: aff.name } })
       ]);
+=======
+    const aff = await Affiliation.findByIdAndUpdate(id, updatePayload, { new: true, runValidators: true });
+    if (!aff) return NextResponse.json({ success: false, message: 'Affiliation not found.' }, { status: 404 });
+
+    if (updatePayload.name) {
+      await ProgramOffering.updateMany(
+        { affiliationId: aff._id },
+        { $set: { affiliationName: aff.name } }
+      ).catch(() => {});
+>>>>>>> 0b7483f (programs , homework flow)
     }
 
     return NextResponse.json({ success: true, data: aff });

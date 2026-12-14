@@ -42,7 +42,7 @@ export default function Page() {
           return {
             id: h._id,
             Subject: h.subject || '-',
-            Topic: h.description || '-',
+            Topic: h.title ? `${h.title} — ${h.description || ''}` : (h.description || '-'),
             Deadline: h.submissionDate ? new Date(h.submissionDate).toLocaleDateString('en-GB') : 'No deadline',
             Status: <span className={statusClass}>{statusText}</span>,
             Action: isCompleted ? (

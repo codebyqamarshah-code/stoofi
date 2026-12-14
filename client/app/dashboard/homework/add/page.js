@@ -45,6 +45,7 @@ export default function AddHomeworkPage() {
   const [subjects, setSubjects] = useState(DEFAULT_SUBJECTS);
   
   const [formData, setFormData] = useState({
+    title: '',
     className: '',
     section: '',
     subject: '',
@@ -57,6 +58,7 @@ export default function AddHomeworkPage() {
   const [fileName, setFileName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [statusMessage, setStatusMessage] = useState({ type: '', text: '' });
 
   useEffect(() => {
     const fetchDropdowns = async () => {
@@ -105,14 +107,18 @@ export default function AddHomeworkPage() {
       setFileName('');
       return;
     }
-    const maxMb = 25;
+    const maxMb = 10;
     if (file.size > maxMb * 1024 * 1024) {
       const actualMb = (file.size / (1024 * 1024)).toFixed(1);
-      alert(`Selected file (${actualMb} MB) exceeds the maximum limit of ${maxMb} MB. Please select a smaller file.`);
+      setStatusMessage({
+        type: 'error',
+        text: `Selected file (${actualMb} MB) exceeds the maximum limit of ${maxMb} MB. Please select a smaller file.`
+      });
       if (fileInputRef.current) fileInputRef.current.value = '';
       setFileName('');
       return;
     }
+    setStatusMessage({ type: '', text: '' });
     setFileName(file.name);
   };
 
@@ -125,13 +131,24 @@ export default function AddHomeworkPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.className || !formData.section || !formData.subject || !formData.description) {
-      return alert('Please fill all required fields (Class, Section, Subject, Description).');
+    if (submitting) return;
+    setStatusMessage({ type: '', text: '' });
+
+    if (!formData.className || !formData.section || !formData.subject || !formData.description.trim()) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Please fill all required fields (Class, Section, Subject, Description).'
+      });
+      return;
     }
 
     const file = fileInputRef.current?.files?.[0];
-    if (file && file.size > 25 * 1024 * 1024) {
-      return alert('Attached file exceeds 25 MB. Please select a smaller file.');
+    if (file && file.size > 10 * 1024 * 1024) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Attached file exceeds 10 MB. Please select a smaller file.'
+      });
+      return;
     }
 
     try {
@@ -140,7 +157,6 @@ export default function AddHomeworkPage() {
       const data = new FormData();
       Object.keys(formData).forEach(key => {
         const val = formData[key];
-        // Send marks as 0 if blank
         data.append(key, key === 'marks' && !val ? '0' : val);
       });
       if (file) {
@@ -158,21 +174,27 @@ export default function AddHomeworkPage() {
       });
 
       if (res && res.success !== false) {
-        alert('Homework saved and published successfully!');
+        setStatusMessage({
+          type: 'success',
+          text: 'Homework saved and published successfully!'
+        });
         setFormData({
-          className: '', section: '', subject: '', marks: '', description: '',
+          title: '', className: '', section: '', subject: '', marks: '', description: '',
           homeworkDate: new Date().toISOString().split('T')[0],
           submissionDate: new Date().toISOString().split('T')[0]
         });
         if (fileInputRef.current) fileInputRef.current.value = '';
         setFileName('');
       } else {
-        alert(res?.message || 'Failed to save homework');
+        setStatusMessage({
+          type: 'error',
+          text: res?.message || 'Failed to save homework'
+        });
       }
     } catch (err) {
       console.error('Error saving homework:', err);
-      const msg = err.response?.data?.message || err.message || 'Error saving homework';
-      alert(msg);
+      const msg = err?.response?.data?.message || err?.message || 'Error saving homework';
+      setStatusMessage({ type: 'error', text: msg });
     } finally {
       setSubmitting(false);
       setUploadProgress(0);
@@ -204,7 +226,36 @@ export default function AddHomeworkPage() {
         </div>
         
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {statusMessage.text && (
+            <div className={`p-3.5 rounded-xl border text-xs font-bold flex items-center justify-between ${
+              statusMessage.type === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}>
+              <span>{statusMessage.text}</span>
+              <button
+                type="button"
+                onClick={() => setStatusMessage({ type: '', text: '' })}
+                className="ml-3 text-current opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="space-y-1.5 lg:col-span-3">
+              <Label className="text-xs font-semibold text-zinc-700 uppercase font-bold">Homework Title</Label>
+              <Input
+                type="text"
+                name="title"
+                placeholder="e.g. Chapter 4 Exercise & Worksheet"
+                value={formData.title}
+                onChange={handleChange}
+                className="bg-white border-zinc-300 text-zinc-950 focus-visible:ring-indigo-500"
+              />
+            </div>
+
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-zinc-700 uppercase font-bold">Class <span className="text-rose-500">*</span></Label>
               <SearchableSelect 
@@ -262,7 +313,7 @@ export default function AddHomeworkPage() {
 
             <div className="space-y-1.5 lg:col-span-3">
               <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-zinc-700 uppercase font-bold">Attach File / Document (Max 25 MB)</Label>
+                <Label className="text-xs font-semibold text-zinc-700 uppercase font-bold">Attach File / Document (Max 10 MB)</Label>
                 {fileName && (
                   <button 
                     type="button" 
@@ -277,6 +328,7 @@ export default function AddHomeworkPage() {
                 <input 
                   type="file" 
                   ref={fileInputRef} 
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif,.zip"
                   className="hidden" 
                   id="hw-file" 
                   onChange={handleFileChange}

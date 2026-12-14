@@ -32,6 +32,7 @@ export default function HomeworkListPage() {
   const [subjects, setSubjects] = useState([]);
   const [formData, setFormData] = useState({ class: '', subject: '', section: '' });
   const [records, setRecords] = useState([]);
+  const [search, setSearch] = useState('');
   const [showMobileSearch, setShowMobileSearch] = useState(false);
 
   // Mobile header with toggle
@@ -164,8 +165,9 @@ export default function HomeworkListPage() {
         String(r.section || '').toLowerCase() === `section ${String(formData.section).toLowerCase()}`;
 
       const q = search.toLowerCase().trim();
-      const matchSearch = !q || 
-        String(r.subject || '').toLowerCase().includes(q) || 
+      const matchSearch = !q ||
+        String(r.title || '').toLowerCase().includes(q) ||
+        String(r.subject || '').toLowerCase().includes(q) ||
         String(r.className || '').toLowerCase().includes(q) ||
         String(r.description || '').toLowerCase().includes(q);
 

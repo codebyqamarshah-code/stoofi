@@ -1,11 +1,35 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { Student } from '@/lib/models';
+import { Student, User } from '@/lib/models';
+import { verifyToken } from '@/lib/jwt-secret';
 import { extractYear, generateAdmissionNumber, generateRollNumber } from '@/lib/admissionSequence.service';
 import { enrichStudentsWithLiveSession } from '@/lib/liveSession.service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+const escapeRegex = (val) => String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+async function getOptionalSessionUser(req) {
+  try {
+    let token = null;
+    const authHeader = req.headers?.get('authorization') || req.headers?.get('Authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.split(' ')[1];
+    }
+    if (!token && req.cookies && typeof req.cookies.get === 'function') {
+      token = req.cookies.get('token')?.value;
+    }
+    if (!token || token === 'null' || token === 'undefined' || token.startsWith('mock_')) {
+      return null;
+    }
+    const decoded = verifyToken(token);
+    if (!decoded?.id) return null;
+    return await User.findById(decoded.id).select('-password').lean();
+  } catch {
+    return null;
+  }
+}
 
 const extractRollSeq = (r) => {
   if (!r) return 0;
@@ -84,14 +108,22 @@ export async function GET(req) {
   try {
     await connectDB();
 
+    const sessionUser = await getOptionalSessionUser(req);
     const { searchParams } = new URL(req.url);
-    const page = parseInt(searchParams.get('page') || '1', 10) || 1;
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
     const rawLimit = parseInt(searchParams.get('limit') || '0', 10);
     const view = searchParams.get('view') || searchParams.get('select') || '';
+<<<<<<< HEAD
     const isCompact = view === 'compact' || searchParams.get('compact') === 'true' || rawLimit > 30;
     const requestedLimit = rawLimit > 0 ? rawLimit : (isCompact ? 100 : 20);
     const limit = isCompact ? Math.min(Math.max(1, requestedLimit), 1000) : Math.min(Math.max(1, requestedLimit), 25);
     const search = searchParams.get('search') || '';
+=======
+    const isCompact = view === 'compact' || searchParams.get('compact') === 'true';
+    const requestedLimit = rawLimit > 0 ? rawLimit : (isCompact ? 100 : 50);
+    const limit = Math.min(Math.max(1, requestedLimit), 200);
+    const search = searchParams.get('search') || searchParams.get('q') || '';
+>>>>>>> 0b7483f (programs , homework flow)
     const className = searchParams.get('className') || '';
     const section = searchParams.get('section') || '';
     const rollNo = searchParams.get('rollNo') || '';
@@ -100,50 +132,90 @@ export async function GET(req) {
 
     const andConditions = [];
 
-    // 1. Quick search
+    // Role restriction: Students can only access their own record
+    if (sessionUser?.role === 'Student') {
+      const selfConditions = [{ user: sessionUser._id }];
+      if (sessionUser.referenceId) selfConditions.push({ _id: sessionUser.referenceId });
+      andConditions.push({ $or: selfConditions });
+    }
+
+    // 1. Quick global search across ALL authorized records
     if (search && search.trim()) {
       const s = search.trim();
-      andConditions.push({
-        $or: [
-          { firstName: { $regex: s, $options: 'i' } },
-          { lastName: { $regex: s, $options: 'i' } },
-          { admissionNo: { $regex: s, $options: 'i' } },
-          { rollNo: { $regex: s, $options: 'i' } },
-          { studentCode: { $regex: s, $options: 'i' } },
-          { phone: { $regex: s, $options: 'i' } },
-          { cnic: { $regex: s, $options: 'i' } },
-          { bForm: { $regex: s, $options: 'i' } },
-          { fatherName: { $regex: s, $options: 'i' } }
-        ]
-      });
+      const escaped = escapeRegex(s);
+      const orConditions = [
+        { firstName: { $regex: escaped, $options: 'i' } },
+        { lastName: { $regex: escaped, $options: 'i' } },
+        { studentName: { $regex: escaped, $options: 'i' } },
+        { name: { $regex: escaped, $options: 'i' } },
+        { fullName: { $regex: escaped, $options: 'i' } },
+        { admissionNo: { $regex: escaped, $options: 'i' } },
+        { rollNo: { $regex: escaped, $options: 'i' } },
+        { studentCode: { $regex: escaped, $options: 'i' } },
+        { email: { $regex: escaped, $options: 'i' } },
+        { phone: { $regex: escaped, $options: 'i' } },
+        { whatsapp: { $regex: escaped, $options: 'i' } },
+        { fatherPhone: { $regex: escaped, $options: 'i' } },
+        { guardianPhone: { $regex: escaped, $options: 'i' } },
+        { cnic: { $regex: escaped, $options: 'i' } },
+        { bForm: { $regex: escaped, $options: 'i' } },
+        { fatherName: { $regex: escaped, $options: 'i' } }
+      ];
+
+      const parts = s.split(/\s+/).filter(Boolean);
+      if (parts.length > 1) {
+        orConditions.push({
+          $and: [
+            { firstName: { $regex: escapeRegex(parts[0]), $options: 'i' } },
+            { lastName: { $regex: escapeRegex(parts.slice(1).join(' ')), $options: 'i' } }
+          ]
+        });
+      }
+
+      andConditions.push({ $or: orConditions });
     }
 
     // 2. Name search (supports single word or multi-word full names)
     if (name && name.trim()) {
       const n = name.trim();
+      const escapedName = escapeRegex(n);
       const parts = n.split(/\s+/).filter(Boolean);
       if (parts.length > 1) {
         andConditions.push({
           $or: [
             {
               $and: [
-                { firstName: { $regex: parts[0], $options: 'i' } },
-                { lastName: { $regex: parts.slice(1).join(' '), $options: 'i' } }
+                { firstName: { $regex: escapeRegex(parts[0]), $options: 'i' } },
+                { lastName: { $regex: escapeRegex(parts.slice(1).join(' ')), $options: 'i' } }
               ]
             },
+<<<<<<< HEAD
             { studentName: { $regex: n, $options: 'i' } },
             { fullName: { $regex: n, $options: 'i' } },
             { firstName: { $regex: n, $options: 'i' } },
             { lastName: { $regex: n, $options: 'i' } }
+=======
+            { firstName: { $regex: escapedName, $options: 'i' } },
+            { lastName: { $regex: escapedName, $options: 'i' } },
+            { studentName: { $regex: escapedName, $options: 'i' } },
+            { fullName: { $regex: escapedName, $options: 'i' } }
+>>>>>>> 0b7483f (programs , homework flow)
           ]
         });
       } else {
         andConditions.push({
           $or: [
+<<<<<<< HEAD
             { studentName: { $regex: n, $options: 'i' } },
             { fullName: { $regex: n, $options: 'i' } },
             { firstName: { $regex: n, $options: 'i' } },
             { lastName: { $regex: n, $options: 'i' } }
+=======
+            { firstName: { $regex: escapedName, $options: 'i' } },
+            { lastName: { $regex: escapedName, $options: 'i' } },
+            { studentName: { $regex: escapedName, $options: 'i' } },
+            { fullName: { $regex: escapedName, $options: 'i' } }
+>>>>>>> 0b7483f (programs , homework flow)
           ]
         });
       }
@@ -151,7 +223,7 @@ export async function GET(req) {
 
     // 3. Roll or Admission number filter (allows searching rollNo, admissionNo, or studentCode)
     if (rollNo && rollNo.trim()) {
-      const r = rollNo.trim();
+      const r = escapeRegex(rollNo.trim());
       andConditions.push({
         $or: [
           { rollNo: { $regex: r, $options: 'i' } },
