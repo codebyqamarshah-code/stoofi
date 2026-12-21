@@ -103,15 +103,25 @@ api.interceptors.response.use(
     // (e.g. /teachers, /staff, /setup/stats, /visitor-book) returned a 401 or permission error.
     const requestUrl = error.config?.url || '';
     const isCoreAuthCheck = requestUrl.includes('/auth/me');
+    const respStatus = error.response?.status;
+    const isAccountDeleted = error.response?.data?.isDeleted === true;
 
-    if (error.response?.status === 401 && isCoreAuthCheck) {
+    if (
+      (isCoreAuthCheck && (respStatus === 401 || respStatus === 403 || respStatus === 404)) ||
+      isAccountDeleted
+    ) {
       if (typeof window !== 'undefined' && window.location.pathname !== '/login' && window.location.pathname !== '/') {
+        const reason = error.response?.data?.message || '';
         sessionStorage.removeItem('auth-storage');
         sessionStorage.removeItem('token');
         localStorage.removeItem('auth-storage');
         localStorage.removeItem('token');
+        localStorage.removeItem('recent_user');
         document.cookie = 'token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
-        window.location.href = '/login?expired=true';
+        const query = isAccountDeleted || respStatus === 403
+          ? `?error=${encodeURIComponent(reason || 'Your account is no longer active.')}`
+          : '?expired=true';
+        window.location.href = `/login${query}`;
         return new Promise(() => {});
       }
     }

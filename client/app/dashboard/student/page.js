@@ -1,14 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/useAuth';
 import api from '@/services/api';
-import { 
+import { getKarachiDateString } from '@/lib/attendanceUtils';
+import {
   BookOpen, Award, Monitor, Users, BookMarked, ListTodo,
   CalendarCheck, Wallet, Star, Clock, ChevronLeft,
   ChevronRight, Sun, MapPin, Cloud, CloudRain, CloudSnow,
-  Wind, Droplets, Thermometer
+  Wind, CheckCircle2, AlertCircle, XCircle
 } from 'lucide-react';
 
 function getGreeting() {
@@ -45,23 +46,30 @@ export default function StudentDashboardPage() {
   const { user } = useAuth();
   const studentName = user?.fullName || user?.name || user?.username || 'Student';
   const [admissionNo, setAdmissionNo] = useState(user?.admissionNo || 'Loading...');
+  const [rollNo, setRollNo] = useState(user?.rollNo || '');
+  const [studentDetails, setStudentDetails] = useState(null);
 
   useEffect(() => {
     if (user?.referenceId) {
-      // We know /api/student/:id works now!
       api.get('/student/' + user.referenceId)
         .then(d => {
           if (d && (d.success !== false) && (d.data || d.admissionNo)) {
             const data = d.data || d;
-            setAdmissionNo(data.admissionNo || 'N/A');
+            setAdmissionNo(data.admissionNo || user.admissionNo || 'N/A');
+            setRollNo(data.rollNo || user.rollNo || '');
             setStudentDetails(data);
           } else {
-            setAdmissionNo(user.admissionNo || ('ADM-' + String(user._id).slice(-5).toUpperCase()));
+            setAdmissionNo(user.admissionNo || 'N/A');
+            setRollNo(user.rollNo || '');
           }
         })
-        .catch(() => setAdmissionNo(user.admissionNo || ('ADM-' + String(user._id).slice(-5).toUpperCase())));
-    } else if (user?._id) {
-       setAdmissionNo('ADM-' + String(user._id).slice(-5).toUpperCase());
+        .catch(() => {
+          setAdmissionNo(user.admissionNo || 'N/A');
+          setRollNo(user.rollNo || '');
+        });
+    } else if (user) {
+      setAdmissionNo(user.admissionNo || 'N/A');
+      setRollNo(user.rollNo || '');
     }
   }, [user]);
 
@@ -69,7 +77,6 @@ export default function StudentDashboardPage() {
   const [weather, setWeather] = useState(null);
 
   useEffect(() => {
-    // Open-Meteo free API — no key needed — Lahore coords
     fetch('https://api.open-meteo.com/v1/forecast?latitude=31.5497&longitude=74.3436&current_weather=true&hourly=relativehumidity_2m&timezone=Asia%2FKarachi')
       .then(r => r.json())
       .then(d => {
@@ -103,7 +110,6 @@ export default function StudentDashboardPage() {
   };
   const goToday = () => { setCalMonth(today.getMonth()); setCalYear(today.getFullYear()); };
 
-  const [studentDetails, setStudentDetails] = useState(null);
   const [pendingHomeworkList, setPendingHomeworkList] = useState([]);
 
   useEffect(() => {
@@ -113,9 +119,11 @@ export default function StudentDashboardPage() {
         if (res?.success && Array.isArray(res.data)) {
           const normalize = (val) => String(val || '').replace(/^(Class|Section)\s*/i, '').trim().toLowerCase();
           const filtered = res.data.filter(h => {
-            if (user?.className) {
-              const classMatch = normalize(h.className) === normalize(user.className);
-              const sectionMatch = !user.section || !h.section || h.section === 'All' || normalize(h.section) === normalize(user.section);
+            const cls = studentDetails?.className || user?.className;
+            const sec = studentDetails?.section || user?.section;
+            if (cls) {
+              const classMatch = normalize(h.className) === normalize(cls);
+              const sectionMatch = !sec || !h.section || h.section === 'All' || normalize(h.section) === normalize(sec);
               if (!classMatch || !sectionMatch) return false;
             }
             return true;
@@ -133,7 +141,7 @@ export default function StudentDashboardPage() {
     if (user) {
       fetchHomeworkList();
     }
-  }, [user]);
+  }, [user, studentDetails?.className, studentDetails?.section]);
 
   // LIVE ATTENDANCE DATA
   const [attendanceSummary, setAttendanceSummary] = useState({
@@ -143,35 +151,154 @@ export default function StudentDashboardPage() {
     halfDay: 0,
     holiday: 0,
     total: 0,
-    percentage: 100
+    percentage: 0
   });
   const [attendanceDays, setAttendanceDays] = useState({});
   const [attendanceLoading, setAttendanceLoading] = useState(false);
 
+  const fetchMonthlyAttendance = useCallback(async () => {
+    if (!user) return;
+    try {
+      setAttendanceLoading(true);
+      const sId = studentDetails?._id || user.referenceId || user.studentId || user._id;
+      const res = await api.get(`/student-attendance?studentId=${encodeURIComponent(sId || '')}&year=${calYear}&month=${calMonth + 1}`);
+      if (res?.success) {
+        if (res.summary) setAttendanceSummary(res.summary);
+        if (res.days) setAttendanceDays(res.days);
+      }
+    } catch (err) {
+      console.error('Failed to fetch student attendance:', err);
+    } finally {
+      setAttendanceLoading(false);
+    }
+  }, [user, studentDetails?._id, calYear, calMonth]);
+
   useEffect(() => {
-    const fetchMonthlyAttendance = async () => {
-      if (!user) return;
-      try {
-        setAttendanceLoading(true);
-        const sId = studentDetails?._id || user.referenceId || user.studentId || user._id;
-        const res = await api.get(`/student-attendance?studentId=${sId || ''}&year=${calYear}&month=${calMonth + 1}`);
-        if (res?.success) {
-          if (res.summary) {
-            setAttendanceSummary(res.summary);
-          }
-          if (res.days) {
-            setAttendanceDays(res.days);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to fetch student attendance:', err);
-      } finally {
-        setAttendanceLoading(false);
+    fetchMonthlyAttendance();
+    const interval = setInterval(fetchMonthlyAttendance, 20000);
+    const onRefresh = () => fetchMonthlyAttendance();
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) fetchMonthlyAttendance();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('stoofi_attendance_updated', onRefresh);
+      window.addEventListener('focus', onRefresh);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('stoofi_attendance_updated', onRefresh);
+        window.removeEventListener('focus', onRefresh);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
       }
     };
+  }, [fetchMonthlyAttendance]);
 
-    fetchMonthlyAttendance();
-  }, [user, studentDetails, calYear, calMonth]);
+  // LIVE FEES DATA (Current month + month-by-month paid/unpaid)
+  const [feesData, setFeesData] = useState(null);
+  const [feesLoading, setFeesLoading] = useState(true);
+
+  const fetchStudentFees = useCallback(async () => {
+    if (!user) return;
+    try {
+      setFeesLoading(true);
+      const stuId = studentDetails?._id || user.referenceId || '';
+      const adm = studentDetails?.admissionNo || user.admissionNo || '';
+      const res = await api.get('/fees/collect', {
+        params: {
+          ledger: '1',
+          ...(stuId ? { studentId: stuId } : {}),
+          ...(adm ? { admissionNo: adm } : {})
+        }
+      }).catch(() => null);
+      if (res?.success && res.data) {
+        setFeesData(res.data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch student fees:', err);
+    } finally {
+      setFeesLoading(false);
+    }
+  }, [user, studentDetails?._id, studentDetails?.admissionNo]);
+
+  useEffect(() => {
+    fetchStudentFees();
+  }, [fetchStudentFees]);
+
+  const currentBillingMonth = useMemo(() => {
+    return getKarachiDateString(new Date()).slice(0, 7); // YYYY-MM
+  }, []);
+
+  const monthlyFeesBreakdown = useMemo(() => {
+    const rawInvoices = Array.isArray(feesData?.invoices) ? feesData.invoices : [];
+    const activeInvoices = rawInvoices.filter((inv) => inv && inv.status !== 'Cancelled' && inv.status !== 'Draft');
+    const byMonth = new Map();
+
+    for (const inv of activeInvoices) {
+      let monthKey = String(inv.billingMonth || '').trim();
+      if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+        const dStr = getKarachiDateString(inv.dueDate || inv.issueDate || inv.date || inv.createdAt || new Date());
+        monthKey = dStr.slice(0, 7);
+      }
+
+      if (!byMonth.has(monthKey)) {
+        const [yStr, mStr] = monthKey.split('-');
+        const label = new Date(Number(yStr), Number(mStr) - 1, 1).toLocaleString('en-US', {
+          month: 'long',
+          year: 'numeric'
+        });
+        byMonth.set(monthKey, {
+          monthKey,
+          label,
+          billed: 0,
+          paid: 0,
+          balance: 0,
+          hasOverdue: false,
+          count: 0
+        });
+      }
+
+      const row = byMonth.get(monthKey);
+      const net = Number(inv.netPayable ?? inv.amount ?? 0) || 0;
+      const paid = Number(inv.paid ?? inv.allocatedPaid ?? 0) || 0;
+      const bal = Math.max(0, Number(inv.balance ?? (net - paid)) || 0);
+      row.billed += net;
+      row.paid += paid;
+      row.balance += bal;
+      row.count += 1;
+      if (String(inv.status || '').toLowerCase() === 'overdue' && bal > 0) {
+        row.hasOverdue = true;
+      }
+    }
+
+    const list = Array.from(byMonth.values()).map((row) => {
+      let status = 'Unpaid';
+      if (row.balance <= 0 && (row.paid > 0 || row.billed === 0)) status = 'Paid';
+      else if (row.paid > 0 && row.balance > 0) status = 'Partial';
+      else if (row.hasOverdue) status = 'Overdue';
+      return { ...row, status };
+    });
+
+    list.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+    return list;
+  }, [feesData]);
+
+  const currentMonthFee = useMemo(
+    () => monthlyFeesBreakdown.find((m) => m.monthKey === currentBillingMonth) || null,
+    [monthlyFeesBreakdown, currentBillingMonth]
+  );
+
+  const currentMonthLabel = useMemo(() => {
+    const [yStr, mStr] = currentBillingMonth.split('-');
+    return new Date(Number(yStr), Number(mStr) - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  }, [currentBillingMonth]);
+
+  const totalDueFees = Number(feesData?.summary?.totalOutstanding ?? studentDetails?.dueFees ?? 0) || 0;
 
   const statCards = [
     { label: 'TOTAL SUBJECT', value: studentDetails?.subjects?.length || user?.subjects?.length || '0', icon: BookOpen, href: '/dashboard/student/subjects' },
@@ -180,39 +307,37 @@ export default function StudentDashboardPage() {
     { label: 'TOTAL TEACHERS', value: studentDetails?.teachers?.length || '0', icon: Users, href: '/dashboard/student/teachers' },
     { label: 'TOTAL ISSUED BOOK', value: studentDetails?.issuedBooks?.length || '0', icon: BookMarked, href: '/dashboard/student/library/book-issue' },
     { label: 'PENDING HOMEWORK', value: String(pendingHomeworkList.length), icon: ListTodo, href: '/dashboard/student/homework' },
-    { label: 'ATTENDANCE THIS MONTH', value: attendanceSummary.total > 0 ? `${attendanceSummary.present} Days` : '0 Days', icon: CalendarCheck, href: '/dashboard/student/attendance' },
-    { label: 'TOTAL DUE FEES', value: 'PKR ' + (studentDetails?.dueFees || '0'), icon: Wallet, href: '/dashboard/student/fees' },
+    { label: 'ATTENDANCE THIS MONTH', value: attendanceSummary.total > 0 ? `${attendanceSummary.present}/${attendanceSummary.total} (${attendanceSummary.percentage}%)` : '0 Days', icon: CalendarCheck, href: '/dashboard/student/attendance' },
+    { label: 'TOTAL DUE FEES', value: `Rs. ${totalDueFees.toLocaleString()}`, icon: Wallet, href: '/dashboard/student/fees' },
     { label: 'BEHAVIOUR POINTS', value: studentDetails?.behaviourPoints || '0', icon: Star, href: '/dashboard/student' },
   ];
 
-  const [events, setEvents] = useState([]);
-  
+  const [events] = useState([]);
+
   // LIVE LEAVE DATA
   const [leaveData, setLeaveData] = useState([]);
 
   useEffect(() => {
-    // 1. Fetch live leave data from the backend
     const fetchLeaves = async () => {
       try {
         const [typesRes, leavesRes] = await Promise.all([
           api.get('/leave-type').catch(() => ({ data: [] })),
           api.get('/leave').catch(() => ({ data: [] }))
         ]);
-        
+
         let types = typesRes.data?.data || typesRes.data || [];
         let leaves = leavesRes.data?.data || leavesRes.data || [];
-        
+
         if (Array.isArray(types)) {
           const processed = types.map(t => {
             const maxDays = t.maxDays || 0;
-            // Calculate taken days
             const myLeaves = Array.isArray(leaves) ? leaves.filter(l => l.leaveTypeId === t._id && l.status === 'Approved') : [];
             let taken = 0;
             myLeaves.forEach(l => {
-               const start = new Date(l.fromDate);
-               const end = new Date(l.toDate);
-               const diff = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
-               taken += (diff > 0 ? diff : 0);
+              const start = new Date(l.fromDate);
+              const end = new Date(l.toDate);
+              const diff = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
+              taken += (diff > 0 ? diff : 0);
             });
             return {
               id: t._id,
@@ -226,7 +351,7 @@ export default function StudentDashboardPage() {
           setLeaveData(processed);
         }
       } catch (err) {
-        console.error("Failed to fetch live leave data", err);
+        console.error('Failed to fetch live leave data', err);
       }
     };
     if (user) {
@@ -237,12 +362,11 @@ export default function StudentDashboardPage() {
   return (
     <div className="space-y-6 pb-12 relative">
 
-      {/* ── TOP HEADER BANNER (white bg, blue content) ── */}
-      <div 
+      {/* ── TOP HEADER BANNER ── */}
+      <div
         className="relative overflow-hidden rounded-3xl p-6 sm:p-8 shadow-xl border border-[#084A86]/15"
         style={{ backgroundColor: '#ffffff' }}
       >
-        {/* decorative glow elements */}
         <div className="absolute right-0 top-0 -mr-16 -mt-16 h-64 w-64 rounded-full bg-[#084A86]/5 blur-3xl pointer-events-none" />
         <div className="absolute left-1/3 bottom-0 -mb-16 h-48 w-48 rounded-full bg-sky-400/5 blur-2xl pointer-events-none" />
 
@@ -262,15 +386,16 @@ export default function StudentDashboardPage() {
             </h1>
 
             <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-[#084A86]">
-              {user?.username && (
-                <div className="flex items-center gap-1.5 bg-[#084A86]/8 text-[#084A86] px-3 py-1.5 rounded-lg border border-[#084A86]/20 shadow-xs">
-                  <span className="font-bold">@{user.username}</span>
-                </div>
-              )}
               <div className="flex items-center gap-1.5 bg-[#084A86]/8 text-[#084A86] px-3 py-1.5 rounded-lg border border-[#084A86]/20 shadow-xs">
                 <span className="text-[#084A86]/70">Admission No:</span>
                 <span className="font-black text-[#084A86]">{admissionNo}</span>
               </div>
+              {rollNo && (
+                <div className="flex items-center gap-1.5 bg-[#084A86]/8 text-[#084A86] px-3 py-1.5 rounded-lg border border-[#084A86]/20 shadow-xs">
+                  <span className="text-[#084A86]/70">Roll No:</span>
+                  <span className="font-black text-[#084A86]">{rollNo}</span>
+                </div>
+              )}
               {(studentDetails?.className || user?.className) && (
                 <div className="flex items-center gap-1.5 bg-[#084A86]/8 text-[#084A86] px-3 py-1.5 rounded-lg border border-[#084A86]/20 shadow-xs">
                   <span className="text-[#084A86]/70">Class:</span>
@@ -289,6 +414,7 @@ export default function StudentDashboardPage() {
                 { name: 'Class Routine', href: '/dashboard/student/class-routine' },
                 { name: 'Homework', href: '/dashboard/student/homework' },
                 { name: 'Attendance', href: '/dashboard/student/attendance' },
+                { name: 'My Fees', href: '/dashboard/student/fees' },
                 { name: 'Exam Schedule', href: '/dashboard/student/examinations/schedule' },
               ].map((act, idx) => (
                 <Link key={idx} href={act.href}>
@@ -338,7 +464,7 @@ export default function StudentDashboardPage() {
                   <IconComp className="w-5 h-5 text-zinc-700 group-hover:text-zinc-950 transition-colors" />
                 </div>
                 <div>
-                  <div className="text-2xl font-black text-zinc-900">{card.value}</div>
+                  <div className="text-lg font-black text-zinc-900">{card.value}</div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 leading-tight">{card.label}</div>
                 </div>
               </div>
@@ -401,25 +527,13 @@ export default function StudentDashboardPage() {
         )}
       </div>
 
-      {/* ── CLASS ROUTINE ── */}
-      <div className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-zinc-900">Class Routine</h2>
-          <Link href="/dashboard/student/class-routine" className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors">View All →</Link>
-        </div>
-        <div className="p-8 text-center border-2 border-dashed border-zinc-200 rounded-xl bg-zinc-50/50">
-          <Clock className="w-8 h-8 text-zinc-950 mx-auto mb-2" />
-          <p className="text-sm font-semibold text-zinc-500">No Routine Schedule Available</p>
-          <p className="text-xs text-zinc-400 mt-1">Your class routine will appear here once assigned by the administrator.</p>
-        </div>
-      </div>
-
       {/* ── MONTHLY ATTENDANCE ── */}
       <div className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-100 pb-3">
           <div className="flex items-center gap-2">
             <CalendarCheck className="w-5 h-5 text-[#084A86]" />
             <h2 className="text-base font-bold text-zinc-900">Monthly Attendance Report ({monthName})</h2>
+            {attendanceLoading && <span className="text-[10px] font-semibold text-zinc-400">Syncing...</span>}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-zinc-600">
             <span>Present: <strong className="text-emerald-600">P ({attendanceSummary.present})</strong></span>
@@ -433,7 +547,7 @@ export default function StudentDashboardPage() {
           <table className="w-full text-center text-xs border border-zinc-200 rounded-xl overflow-hidden">
             <thead className="bg-zinc-50 text-zinc-600 font-bold border-b border-zinc-200">
               <tr>
-                {['P','L','A','F','H','%',...Array.from({length: daysInMonth},(_,i)=>i+1)].map((h,i) => (
+                {['P', 'L', 'A', 'F', 'H', '%', ...Array.from({ length: daysInMonth }, (_, i) => i + 1)].map((h, i) => (
                   <th key={i} className="py-2 px-1 border-r border-zinc-200 min-w-[28px]">{h}</th>
                 ))}
               </tr>
@@ -446,7 +560,7 @@ export default function StudentDashboardPage() {
                 <td className="py-2.5 px-1 border-r font-bold text-zinc-500">{attendanceSummary.halfDay}</td>
                 <td className="py-2.5 px-1 border-r font-bold text-blue-600">{attendanceSummary.holiday}</td>
                 <td className="py-2.5 px-1 border-r font-bold text-zinc-900">{attendanceSummary.percentage}%</td>
-                {Array.from({length: daysInMonth}).map((_,i) => {
+                {Array.from({ length: daysInMonth }).map((_, i) => {
                   const day = i + 1;
                   const dayRecord = attendanceDays[day];
                   const code = dayRecord?.code || dayRecord?.status?.charAt(0) || '-';
@@ -469,9 +583,9 @@ export default function StudentDashboardPage() {
                     bgClass = 'bg-blue-50';
                   }
                   return (
-                    <td 
-                      key={i} 
-                      title={dayRecord?.status ? `Day ${day}: ${dayRecord.status}` : `Day ${day}: No record`}
+                    <td
+                      key={i}
+                      title={dayRecord?.status ? `Day ${day}: ${dayRecord.status}${dayRecord.note ? ` (${dayRecord.note})` : ''}` : `Day ${day}: No record`}
                       className={`py-2.5 px-1 border-r ${colorClass} ${bgClass}`}
                     >
                       {code}
@@ -484,17 +598,138 @@ export default function StudentDashboardPage() {
         </div>
       </div>
 
-      {/* ── FEES & EXAM ROUTINE ── */}
+      {/* ── MONTHLY FEES & EXAM ROUTINE ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-zinc-900">Fees</h2>
-            <Link href="/dashboard/student/fees" className="text-xs font-semibold text-zinc-500 hover:text-zinc-900">View →</Link>
+            <div className="flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-[#084A86]" />
+              <h2 className="text-base font-bold text-zinc-900">Monthly Fees Status</h2>
+            </div>
+            <Link href="/dashboard/student/fees" className="text-xs font-semibold text-[#084A86] hover:underline">
+              View Invoices →
+            </Link>
           </div>
-          <div className="p-6 text-center border-2 border-dashed border-zinc-200 rounded-xl bg-zinc-50/50">
-            <p className="text-sm font-semibold text-zinc-500">No Due Fees Found</p>
-            <p className="text-xs text-zinc-400 mt-1">All your fee dues are cleared.</p>
-          </div>
+
+          {feesLoading ? (
+            <div className="p-6 text-center text-xs text-zinc-400 border border-zinc-100 rounded-xl bg-zinc-50/50">
+              Loading live fee status...
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Current Month Status Highlight */}
+              <div className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                !currentMonthFee
+                  ? 'bg-zinc-50 border-zinc-200'
+                  : currentMonthFee.status === 'Paid'
+                  ? 'bg-emerald-50 border-emerald-200'
+                  : currentMonthFee.status === 'Partial'
+                  ? 'bg-amber-50 border-amber-200'
+                  : 'bg-rose-50 border-rose-200'
+              }`}>
+                <div className="flex items-center gap-2.5">
+                  {!currentMonthFee ? (
+                    <Clock className="w-5 h-5 text-zinc-500 shrink-0" />
+                  ) : currentMonthFee.status === 'Paid' ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  ) : currentMonthFee.status === 'Partial' ? (
+                    <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+                  ) : (
+                    <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                  )}
+                  <div>
+                    <div className="text-xs font-bold text-zinc-900">
+                      This Month ({currentMonthLabel})
+                    </div>
+                    <div className="text-[11px] font-medium text-zinc-600">
+                      {!currentMonthFee
+                        ? 'No fee invoice generated for this month yet.'
+                        : currentMonthFee.status === 'Paid'
+                        ? `Paid in full (Rs. ${currentMonthFee.paid.toLocaleString()})`
+                        : currentMonthFee.status === 'Partial'
+                        ? `Paid Rs. ${currentMonthFee.paid.toLocaleString()} · Remaining Rs. ${currentMonthFee.balance.toLocaleString()}`
+                        : `Unpaid · Amount Due: Rs. ${currentMonthFee.balance.toLocaleString()}`}
+                    </div>
+                  </div>
+                </div>
+                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider self-start sm:self-auto ${
+                  !currentMonthFee
+                    ? 'bg-zinc-200 text-zinc-700'
+                    : currentMonthFee.status === 'Paid'
+                    ? 'bg-emerald-600 text-white'
+                    : currentMonthFee.status === 'Partial'
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-rose-600 text-white'
+                }`}>
+                  {currentMonthFee ? currentMonthFee.status : 'Not Billed'}
+                </span>
+              </div>
+
+              {/* Month-by-Month Paid / Unpaid Breakdown */}
+              {monthlyFeesBreakdown.length > 0 ? (
+                <div className="overflow-x-auto border border-zinc-200 rounded-xl">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-zinc-50 border-b border-zinc-200 text-[10px] uppercase font-bold text-zinc-600">
+                      <tr>
+                        <th className="px-3 py-2.5">Month</th>
+                        <th className="px-3 py-2.5 text-right">Billed</th>
+                        <th className="px-3 py-2.5 text-right">Paid</th>
+                        <th className="px-3 py-2.5 text-right">Due</th>
+                        <th className="px-3 py-2.5 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {monthlyFeesBreakdown.map((m) => (
+                        <tr key={m.monthKey} className="hover:bg-zinc-50">
+                          <td className="px-3 py-2.5 font-bold text-zinc-900">
+                            {m.label}
+                            {m.monthKey === currentBillingMonth && (
+                              <span className="ml-1.5 text-[9px] font-bold text-[#084A86] bg-blue-50 px-1.5 py-0.5 rounded">Current</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono">Rs. {m.billed.toLocaleString()}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-emerald-700 font-bold">Rs. {m.paid.toLocaleString()}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-rose-700 font-bold">Rs. {m.balance.toLocaleString()}</td>
+                          <td className="px-3 py-2.5 text-center">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              m.status === 'Paid'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : m.status === 'Partial'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}>
+                              {m.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="p-5 text-center border-2 border-dashed border-zinc-200 rounded-xl bg-zinc-50/50">
+                  <p className="text-sm font-semibold text-zinc-500">No Fee Invoices Found Yet</p>
+                  <p className="text-xs text-zinc-400 mt-1">Once your monthly fee voucher is generated, it will appear here.</p>
+                </div>
+              )}
+
+              {/* Quick Totals Row */}
+              <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                <div className="bg-zinc-50 border border-zinc-200 rounded-lg p-2">
+                  <div className="text-[10px] font-bold uppercase text-zinc-500">Total Billed</div>
+                  <div className="text-xs font-black font-mono text-zinc-900">Rs. {Number(feesData?.summary?.totalNetPayable || 0).toLocaleString()}</div>
+                </div>
+                <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2">
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Total Paid</div>
+                  <div className="text-xs font-black font-mono text-emerald-700">Rs. {Number(feesData?.summary?.totalPaid || 0).toLocaleString()}</div>
+                </div>
+                <div className="bg-rose-50 border border-rose-200 rounded-lg p-2">
+                  <div className="text-[10px] font-bold uppercase text-rose-700">Total Due</div>
+                  <div className="text-xs font-black font-mono text-rose-700">Rs. {totalDueFees.toLocaleString()}</div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
         <div className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
@@ -522,7 +757,7 @@ export default function StudentDashboardPage() {
             <table className="w-full text-xs text-left">
               <thead className="bg-zinc-50 text-zinc-600 font-bold border-b border-zinc-200">
                 <tr>
-                  {['TYPE','REMAINING','EXTRA','TAKEN','TOTAL'].map(h => (
+                  {['TYPE', 'REMAINING', 'EXTRA', 'TAKEN', 'TOTAL'].map(h => (
                     <th key={h} className="py-2.5 px-3">{h}</th>
                   ))}
                 </tr>
@@ -576,18 +811,16 @@ export default function StudentDashboardPage() {
         </div>
 
         <div className="grid grid-cols-7 gap-1.5">
-          {/* Trailing days from previous month */}
-          {Array.from({length: firstDay}, (_,i) => (
+          {Array.from({ length: firstDay }, (_, i) => (
             <div key={`prev-${i}`} className="p-2 border border-zinc-100 rounded-xl bg-zinc-50/30 text-xs font-semibold text-zinc-950 min-h-[44px]">
               {prevMonthDays - firstDay + i + 1}
             </div>
           ))}
-          {/* Current month days */}
-          {Array.from({length: daysInMonth}, (_,i) => {
+          {Array.from({ length: daysInMonth }, (_, i) => {
             const day = i + 1;
             const isToday = day === today.getDate() && calMonth === today.getMonth() && calYear === today.getFullYear();
             const dayEvent = events.find(e => e.date === day);
-            
+
             return (
               <div key={day} className={`p-2 border rounded-xl text-xs font-bold min-h-[60px] transition-all relative ${
                 isToday
@@ -596,7 +829,7 @@ export default function StudentDashboardPage() {
               }`}>
                 <span>{day}</span>
                 {isToday && <div className="mt-1 text-[9px] font-semibold opacity-75">Today</div>}
-                
+
                 {dayEvent && (
                   <div className={`mt-2 p-1 text-[9px] font-bold rounded text-white truncate ${dayEvent.color}`}>
                     {dayEvent.title}

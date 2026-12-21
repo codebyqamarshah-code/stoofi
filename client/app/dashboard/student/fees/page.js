@@ -25,7 +25,13 @@ export default function StudentPortalFeesPage() {
     try {
       setLoading(true);
       const [ledRes, setRes] = await Promise.all([
-        api.get('/fees/collect', { params: { ledger: '1', studentId: user.referenceId } }).catch(() => null),
+        api.get('/fees/collect', {
+          params: {
+            ledger: '1',
+            ...(user.referenceId ? { studentId: user.referenceId } : {}),
+            ...(user.admissionNo ? { admissionNo: user.admissionNo } : {})
+          }
+        }).catch(() => null),
         api.get('/setting').catch(() => null)
       ]);
       if (ledRes?.success) setData(ledRes.data);

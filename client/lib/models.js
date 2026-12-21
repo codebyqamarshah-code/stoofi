@@ -106,6 +106,8 @@ const userSchema = new mongoose.Schema({
   caste: { type: String },
   bForm: { type: String },
   rollNo: { type: String },
+  admissionNo: { type: String, trim: true },
+  passwordSetByUser: { type: Boolean, default: true },
   department: { type: String },
   designation: { type: String },
   basicSalary: { type: Number },
@@ -570,8 +572,14 @@ const attendanceSchema = new mongoose.Schema({
   date: { type: Date, required: true },
   userType: { type: String, enum: ['Student', 'Staff', 'Teacher'], default: 'Student' },
   recordId: { type: mongoose.Schema.Types.ObjectId },
+  admissionNo: { type: String, default: '' },
+  rollNo: { type: String, default: '' },
+  className: { type: String, default: '' },
+  section: { type: String, default: '' },
   name: { type: String },
-  status: { type: String, enum: ['Present', 'Absent', 'Late', 'Half Day'], default: 'Present' }
+  status: { type: String, enum: ['Present', 'Absent', 'Late', 'Half Day', 'Holiday'], default: 'Present' },
+  note: { type: String, default: '' },
+  remarks: { type: String, default: '' }
 }, { timestamps: true });
 
 // Indexes for attendance queries

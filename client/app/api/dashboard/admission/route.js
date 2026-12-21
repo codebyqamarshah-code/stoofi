@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Student } from '@/lib/models';
+import { extractYear, generateAdmissionNumber, generateRollNumber } from '@/lib/admissionSequence.service';
 
 export async function POST(req) {
   try {
@@ -12,20 +13,27 @@ export async function POST(req) {
       return NextResponse.json({ success: false, message: 'First name is required' }, { status: 400 });
     }
 
-    const count = await Student.countDocuments();
-    const admissionNo = `ADM-${new Date().getFullYear()}-${String(count + 1).padStart(3, '0')}`;
+    const targetYear = extractYear(academicYear || new Date());
+    const [admRes, rollRes] = await Promise.all([
+      generateAdmissionNumber(targetYear),
+      generateRollNumber(targetYear)
+    ]);
 
     const student = await Student.create({
-      academicYear: academicYear || '2026',
+      academicYear: academicYear || String(targetYear),
       className: className || 'FSC OTT',
       section: section || 'A',
-      admissionNo,
-      rollNo: String(100 + count + 1),
+      admissionNo: admRes.admissionNumber,
+      rollNo: rollRes.rollNumber,
       firstName,
       lastName: lastName || '',
+      studentName: `${firstName} ${lastName || ''}`.trim(),
+      fullName: `${firstName} ${lastName || ''}`.trim(),
+      name: `${firstName} ${lastName || ''}`.trim(),
       gender: gender || 'Male',
       dob: dateOfBirth ? new Date(dateOfBirth).toISOString().split('T')[0] : '2012-01-01',
       phone: contactNumber || '',
+      email: email || '',
       currentAddress: email ? `Email: ${email}` : '',
       status: 'Active'
     });

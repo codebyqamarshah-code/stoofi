@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { User, Student, Staff, Teacher, AccountantInvitation, Notification } from '@/lib/models';
 import { signToken } from '@/lib/jwt-secret';
+import { extractYear, generateAdmissionNumber, generateRollNumber } from '@/lib/admissionSequence.service';
 
 export async function POST(req) {
   try {
@@ -40,25 +41,50 @@ export async function POST(req) {
       sessionEndYear
     } = body;
 
-    if (!email || !password) {
+    const finalRole = role || 'Student';
+
+    if (!password) {
+      return NextResponse.json(
+        { success: false, message: 'Password is required.' },
+        { status: 400 }
+      );
+    }
+
+    if (finalRole !== 'Student' && !email) {
       return NextResponse.json(
         { success: false, message: 'Email and password are required.' },
         { status: 400 }
       );
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    let cleanEmail = String(email || '').trim().toLowerCase();
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email: cleanEmail });
-    if (existingUser) {
-      return NextResponse.json(
-        { success: false, message: 'User already exists with this email' },
-        { status: 400 }
-      );
+    // Check if user already exists (only when an explicit email is provided)
+    if (cleanEmail) {
+      const existingUser = await User.findOne({ email: cleanEmail });
+      if (existingUser) {
+        return NextResponse.json(
+          { success: false, message: 'User already exists with this email' },
+          { status: 400 }
+        );
+      }
     }
 
-    const finalRole = role || 'Student';
+    // Generate sequential institutional Admission No & Roll No for self-registering students
+    let generatedAdmNo = '';
+    let generatedRollNo = '';
+    if (finalRole === 'Student') {
+      const targetYear = extractYear(joiningDate || new Date());
+      const [admRes, rollRes] = await Promise.all([
+        generateAdmissionNumber(targetYear),
+        generateRollNumber(targetYear)
+      ]);
+      generatedAdmNo = admRes.admissionNumber;
+      generatedRollNo = rollRes.rollNumber;
+      if (!cleanEmail) {
+        cleanEmail = `${generatedAdmNo.toLowerCase()}@student.stoofi.local`;
+      }
+    }
 
     // Enforce single Super Admin
     if (finalRole === 'Super Admin') {
@@ -138,6 +164,9 @@ export async function POST(req) {
       username: uniqueUsername,
       email: cleanEmail,
       password,
+      passwordSetByUser: true,
+      ...(generatedAdmNo ? { admissionNo: generatedAdmNo } : {}),
+      ...(generatedRollNo ? { rollNo: generatedRollNo } : {}),
       role: finalRole,
       ...(roleModel ? { roleModel } : {}),
       status: accountStatus,
@@ -165,20 +194,29 @@ export async function POST(req) {
 
     // Save into specific collection
     if (finalRole === 'Student') {
+      const cleanSection = String(section || 'A').replace(/^Section\s*/i, '').trim() || 'A';
       const student = await Student.create({
         user: user._id,
+        studentName: resolvedFullName,
+        name: resolvedFullName,
+        fullName: resolvedFullName,
         firstName,
         lastName,
+        email: cleanEmail.endsWith('@student.stoofi.local') ? '' : cleanEmail,
         phone: phone || '',
         currentAddress: address || '',
         fatherName: fatherName || '',
         dob: dob || new Date().toISOString().split('T')[0],
-        className: studentClass || '1',
-        section: section || 'A',
+        className: studentClass || 'FSC OTT',
+        section: cleanSection,
         academicYear: `${new Date().getFullYear()} [Jan-Dec]`,
-        admissionNo: 'ADM-' + Date.now(),
-        gender: 'Male',
+        admissionNo: generatedAdmNo,
+        rollNo: generatedRollNo,
+        gender: body.gender || 'Male',
+        photo: picture || '',
         studentPhoto: picture || '',
+        status: accountStatus,
+        loginEnabled: !requiresSuperAdminApproval && accountStatus === 'Active',
         subjects: Array.isArray(studentSubjects) ? studentSubjects : []
       });
       referenceId = student._id;
@@ -294,7 +332,7 @@ export async function POST(req) {
 
       await Notification.create({
         title: 'New Signup Approval Required',
-        message: `${resolvedFullName} (${cleanEmail}) registered as ${finalRole} and needs your approval in Login Permission Access before logging in.`,
+        message: `${resolvedFullName} (${generatedAdmNo ? `Adm: ${generatedAdmNo}, Roll: ${generatedRollNo}` : cleanEmail}) registered as ${finalRole} and needs your approval in Login Permission Access before logging in.`,
         type: 'Registration',
         audience: 'Super Admin',
         isRead: false,
@@ -303,6 +341,8 @@ export async function POST(req) {
           userId: String(user._id),
           fullName: resolvedFullName,
           email: cleanEmail,
+          admissionNo: generatedAdmNo || undefined,
+          rollNo: generatedRollNo || undefined,
           role: finalRole,
           action: 'signup_approval'
         }
@@ -311,11 +351,15 @@ export async function POST(req) {
       return NextResponse.json({
         success: true,
         requiresApproval: true,
-        message: `Registration submitted! Your ${finalRole} account is pending Super Admin approval. You will not be able to sign in until the Super Admin grants you login access.`,
+        message: generatedAdmNo
+          ? `Registration submitted! Your Admission No is ${generatedAdmNo} and Roll No is ${generatedRollNo}. Your account is pending Super Admin approval. Once approved, sign in using your Admission Number or Roll Number.`
+          : `Registration submitted! Your ${finalRole} account is pending Super Admin approval. You will not be able to sign in until the Super Admin grants you login access.`,
         data: {
           _id: user._id,
           fullName: user.fullName,
           email: user.email,
+          admissionNo: generatedAdmNo || undefined,
+          rollNo: generatedRollNo || undefined,
           role: user.role,
           status: 'Pending',
           approvalStatus: 'pending',
@@ -338,6 +382,8 @@ export async function POST(req) {
         name: user.fullName || user.username,
         username: user.username,
         email: user.email,
+        admissionNo: generatedAdmNo || undefined,
+        rollNo: generatedRollNo || undefined,
         role: user.role,
         avatar: user.avatar
       },

@@ -45,6 +45,7 @@ export default function AccountantDashboardUI({ user }) {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [attendanceStats, setAttendanceStats] = useState(null);
   const [range, setRange] = useState('month'); // 'today' | 'week' | 'month' | 'year' | 'custom'
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -57,9 +58,15 @@ export default function AccountantDashboardUI({ user }) {
       if (range === 'custom' && customStart && customEnd) {
         query += `&startDate=${customStart}&endDate=${customEnd}`;
       }
-      const res = await api.get(`/accountant/stats${query}`);
+      const [res, attRes] = await Promise.all([
+        api.get(`/accountant/stats${query}`),
+        api.get('/dashboard/stats').catch(() => null)
+      ]);
       if (res && res.success) {
         setData(res.data);
+      }
+      if (attRes && attRes.success && attRes.data?.stats?.attendance) {
+        setAttendanceStats(attRes.data.stats.attendance);
       }
     } catch (err) {
       console.error('Failed to load accountant stats:', err);
@@ -70,6 +77,28 @@ export default function AccountantDashboardUI({ user }) {
 
   useEffect(() => {
     fetchStats();
+    const interval = setInterval(fetchStats, 20000);
+    const onRefresh = () => fetchStats();
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) fetchStats();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('stoofi_attendance_updated', onRefresh);
+      window.addEventListener('focus', onRefresh);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('stoofi_attendance_updated', onRefresh);
+        window.removeEventListener('focus', onRefresh);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
   }, [range]);
 
   const summary = data?.summary || {
@@ -138,6 +167,32 @@ export default function AccountantDashboardUI({ user }) {
           </Button>
         </div>
       </div>
+
+      {/* Live Attendance Snapshot */}
+      {attendanceStats && (
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-500/10 text-[#084A86] dark:text-sky-400 flex items-center justify-center shrink-0">
+              <Users size={20} />
+            </div>
+            <div>
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#084A86] dark:text-sky-400">
+                Today&apos;s Live Attendance
+              </div>
+              <div className="text-xs text-zinc-600 dark:text-zinc-300 mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-semibold">
+                <span>Students: <strong className="text-zinc-950 dark:text-white">{attendanceStats.studentsPresent ?? 0} / {attendanceStats.studentsTotal ?? 0}</strong> ({attendanceStats.studentAttPercent ?? 0}%)</span>
+                <span>Staff: <strong className="text-zinc-950 dark:text-white">{attendanceStats.staffPresent ?? 0} / {attendanceStats.staffTotal ?? 0}</strong> ({attendanceStats.staffAttPercent ?? 0}%)</span>
+                {(attendanceStats.studentsMarked ?? 0) > 0 && (
+                  <span className="text-zinc-500">Marked: {attendanceStats.studentsMarked} · A: {attendanceStats.studentsAbsent ?? 0} · L: {attendanceStats.studentsLate ?? 0}</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full self-start sm:self-auto">
+            Live Sync
+          </span>
+        </div>
+      )}
 
       {/* 8 Financial Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

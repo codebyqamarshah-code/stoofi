@@ -5,25 +5,55 @@ import { useAuth } from "@/hooks/useAuth";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { Mail, Lock, Eye, EyeOff, ArrowLeft, ShieldCheck, KeyRound, ShieldAlert, Timer, User, Server, RefreshCw } from "lucide-react";
+import {
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  ShieldCheck,
+  ShieldAlert,
+  Timer,
+  Server,
+  RefreshCw,
+  GraduationCap,
+  Briefcase,
+  KeyRound,
+  CheckCircle2
+} from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { StoofiLogo } from "@/components/StoofiLogo";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import OtpInput from "@/components/OtpInput";
+import api from "@/services/api";
 
 const loginSchema = z.object({
-  email: z.string().min(3, { message: "Please enter a valid email address" }),
-  password: z.string().min(4, { message: "Password must be at least 4 characters" }),
+  email: z.string().min(1, { message: "Please enter your email or student number" }),
+  password: z.string().optional().default(""),
 });
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, isLoading, error, isAuthenticated, isMaintenanceMode, clearMaintenanceMode } = useAuth();
+  const { login, isLoading, error, isMaintenanceMode, clearMaintenanceMode } = useAuth();
+  const [loginMode, setLoginMode] = useState("staff"); // 'staff' | 'student'
   const [rememberMe, setRememberMe] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [urlError, setUrlError] = useState('');
+  const [localError, setLocalError] = useState('');
+  const [setupSuccessMsg, setSetupSuccessMsg] = useState('');
+
+  // Student First-Time Password Setup Modal/Screen State
+  const [showStudentSetup, setShowStudentSetup] = useState(false);
+  const [setupStep, setSetupStep] = useState(1); // 1 = lookup Admission/Roll No, 2 = create password
+  const [setupIdentifier, setSetupIdentifier] = useState('');
+  const [setupStudent, setSetupStudent] = useState(null);
+  const [setupPassword, setSetupPassword] = useState('');
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
+  const [showSetupPassword, setShowSetupPassword] = useState(false);
+  const [setupError, setSetupError] = useState('');
+  const [setupLoading, setSetupLoading] = useState(false);
 
   // Maintenance & Database Cloud Sync Modal State
   const [showMaintenanceModal, setShowMaintenanceModal] = useState(false);
@@ -52,7 +82,6 @@ export default function LoginPage() {
     );
   };
 
-  // Automatically trigger maintenance modal and suppress technical error if backend issue occurs
   useEffect(() => {
     if (isMaintenanceMode || isBackendIssueString(error) || isBackendIssueString(urlError)) {
       setShowMaintenanceModal(true);
@@ -85,7 +114,6 @@ export default function LoginPage() {
     return () => clearInterval(timer);
   }, [showOtpScreen, otpTimer]);
 
-  // Handle automatic countdown and auto-retry for database sync maintenance
   useEffect(() => {
     let timer;
     if (showMaintenanceModal && maintenanceCountdown > 0) {
@@ -107,7 +135,7 @@ export default function LoginPage() {
     const passToUse = pendingPass || 'school';
 
     try {
-      const res = await login(emailToUse, passToUse, rememberMe);
+      const res = await login(emailToUse, passToUse, rememberMe, null, null, loginMode);
       if (res?.success) {
         setShowMaintenanceModal(false);
         if (clearMaintenanceMode) clearMaintenanceMode();
@@ -118,11 +146,9 @@ export default function LoginPage() {
           redirectUser(emailToUse, res.user);
         }
       } else if (!res?.isMaintenance) {
-        // If it was another error (e.g. wrong password), dismiss maintenance modal
         setShowMaintenanceModal(false);
       }
     } catch (_) {
-      // Keep modal open to allow another countdown cycle
     } finally {
       setIsRetryingMaintenance(false);
     }
@@ -151,14 +177,15 @@ export default function LoginPage() {
   };
 
   // Brute Force / Lockout State
-  const [attemptsLeft, setAttemptsLeft] = useState(null);   // null = no info yet
+  const [attemptsLeft, setAttemptsLeft] = useState(null);
   const [isLocked, setIsLocked] = useState(false);
-  const [lockCountdown, setLockCountdown] = useState(0);    // seconds remaining
+  const [lockCountdown, setLockCountdown] = useState(0);
   const countdownRef = useRef(null);
 
   const {
     register,
     setValue,
+    getValues,
     handleSubmit,
     formState: { errors },
   } = useForm({
@@ -166,29 +193,45 @@ export default function LoginPage() {
     defaultValues: { email: "", password: "" },
   });
 
-  const [recentUser, setRecentUser] = useState(null);
-
   useEffect(() => {
     setMounted(true);
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const err = params.get('error');
+      const expired = params.get('expired');
+      const modeParam = params.get('mode');
+      const idParam = params.get('identifier');
+      const setupDone = params.get('setup');
+
       if (err) setUrlError(err);
+      else if (expired === 'true') setUrlError('Your session expired or was revoked. Please sign in again.');
+
+      if (modeParam === 'student') {
+        setLoginMode('student');
+        if (idParam) setValue('email', idParam);
+        if (setupDone === 'done') {
+          setSetupSuccessMsg('Password created successfully! Please sign in now using your Admission Number or Roll Number and new password.');
+        }
+        return;
+      }
 
       try {
         const stored = localStorage.getItem('recent_user');
         if (stored) {
           const parsed = JSON.parse(stored);
-          setRecentUser(parsed);
-          if (parsed.email) {
+          if (parsed?.role === 'Student') {
+            setLoginMode('student');
+            if (parsed.admissionNo || parsed.rollNo) {
+              setValue("email", parsed.admissionNo || parsed.rollNo);
+            }
+          } else if (parsed?.email) {
             setValue("email", parsed.email);
           }
         }
-      } catch (e) {}
+      } catch (_) {}
     }
   }, [setValue]);
 
-  // Countdown timer for lockout
   useEffect(() => {
     if (lockCountdown > 0) {
       countdownRef.current = setInterval(() => {
@@ -196,7 +239,7 @@ export default function LoginPage() {
           if (prev <= 1) {
             clearInterval(countdownRef.current);
             setIsLocked(false);
-            setAttemptsLeft(5); // Reset after unlock
+            setAttemptsLeft(5);
             return 0;
           }
           return prev - 1;
@@ -212,16 +255,149 @@ export default function LoginPage() {
     return `${m}:${String(s).padStart(2, '0')}`;
   };
 
+  const switchLoginMode = (nextMode) => {
+    setLoginMode(nextMode);
+    setLocalError('');
+    setUrlError('');
+    setSetupSuccessMsg('');
+    setValue('email', '');
+    setValue('password', '');
+    setShowPassword(false);
+  };
+
+  const openStudentSetup = (prefillId = '', prefillStudent = null) => {
+    setShowStudentSetup(true);
+    setSetupError('');
+    setSetupPassword('');
+    setSetupConfirmPassword('');
+    const nextId = String(prefillId || getValues('email') || '').trim();
+    setSetupIdentifier(nextId);
+    if (prefillStudent) {
+      setSetupStudent(prefillStudent);
+      setSetupStep(2);
+    } else {
+      setSetupStudent(null);
+      setSetupStep(1);
+    }
+  };
+
+  const handleCheckStudentSetup = async (e) => {
+    e.preventDefault();
+    setSetupError('');
+    const cleanId = setupIdentifier.trim();
+    if (!cleanId) {
+      setSetupError('Please enter your Admission Number or Roll Number.');
+      return;
+    }
+    if (cleanId.includes('@')) {
+      setSetupError('Students must use their Admission Number or Roll Number (not email).');
+      return;
+    }
+
+    setSetupLoading(true);
+    try {
+      const res = await api.post('/auth/student-setup', {
+        action: 'check',
+        identifier: cleanId
+      });
+      if (res?.success && res.needsPasswordSetup) {
+        setSetupStudent(res.student);
+        setSetupIdentifier(res.identifier || cleanId);
+        setSetupStep(2);
+      } else {
+        setSetupError(res?.message || 'Unable to verify student record.');
+      }
+    } catch (err) {
+      const resp = err?.response?.data;
+      if (resp?.alreadyActivated) {
+        setShowStudentSetup(false);
+        setLoginMode('student');
+        setValue('email', resp.identifier || cleanId);
+        setValue('password', '');
+        setSetupSuccessMsg('');
+        setLocalError(resp.message || 'Password is already created. Please sign in below.');
+      } else if (resp?.isAccessDenied) {
+        setShowStudentSetup(false);
+        setAccessDeniedMessage(resp.message || 'Access denied.');
+        setShowAccessDeniedModal(true);
+      } else {
+        setSetupError(resp?.message || err?.message || 'Could not find student record.');
+      }
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
+  const handleCompleteStudentSetup = async (e) => {
+    e.preventDefault();
+    setSetupError('');
+
+    const cleanPass = setupPassword.trim();
+    const cleanConfirm = setupConfirmPassword.trim();
+    if (cleanPass.length < 6) {
+      setSetupError('Password must be at least 6 characters long.');
+      return;
+    }
+    if (cleanPass !== cleanConfirm) {
+      setSetupError('Password and Confirm Password do not match.');
+      return;
+    }
+
+    setSetupLoading(true);
+    try {
+      const res = await api.post('/auth/student-setup', {
+        action: 'set-password',
+        identifier: setupIdentifier.trim(),
+        password: cleanPass,
+        confirmPassword: cleanConfirm
+      });
+      if (res?.success) {
+        const finalId = res.identifier || setupIdentifier.trim();
+        // Reload back into the Student login form so the student enters their credentials fresh
+        if (typeof window !== 'undefined') {
+          window.location.href = `/login?mode=student&identifier=${encodeURIComponent(finalId)}&setup=done`;
+        } else {
+          setShowStudentSetup(false);
+          setLoginMode('student');
+          setValue('email', finalId);
+          setValue('password', '');
+          setSetupSuccessMsg(res.message || 'Password created! Please sign in now.');
+        }
+      } else {
+        setSetupError(res?.message || 'Failed to create password.');
+      }
+    } catch (err) {
+      setSetupError(err?.response?.data?.message || err?.message || 'Failed to create password.');
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
   const onSubmit = async (data) => {
     if (isLocked) return;
+    setLocalError('');
+    setSetupSuccessMsg('');
 
-    const cleanEmail = data.email?.trim().toLowerCase();
-    const cleanPass = data.password?.trim();
+    const rawId = String(data.email || '').trim();
+    const cleanPass = String(data.password || '').trim();
 
-    setPendingEmail(cleanEmail);
+    if (loginMode === 'student') {
+      if (rawId.includes('@')) {
+        setLocalError('Students must sign in using their Admission Number or Roll Number (not email).');
+        return;
+      }
+    } else {
+      if (cleanPass.length < 4) {
+        setLocalError('Please enter your password (at least 4 characters).');
+        return;
+      }
+    }
+
+    const cleanIdentifier = loginMode === 'student' ? rawId : rawId.toLowerCase();
+    setPendingEmail(cleanIdentifier);
     setPendingPass(cleanPass);
 
-    const res = await login(cleanEmail, cleanPass, rememberMe);
+    const res = await login(cleanIdentifier, cleanPass, rememberMe, null, null, loginMode);
 
     if (res?.success) {
       setShowMaintenanceModal(false);
@@ -231,28 +407,34 @@ export default function LoginPage() {
         setShowOtpScreen(true);
         setOtpError("");
       } else {
-        redirectUser(cleanEmail, res.user);
+        redirectUser(cleanIdentifier, res.user);
       }
+    } else if (res?.requirePasswordSetup) {
+      openStudentSetup(res.identifier || rawId, {
+        fullName: res.studentName || 'Student',
+        admissionNo: res.admissionNo || '',
+        rollNo: res.rollNo || ''
+      });
+    } else if (res?.requireStudentMode) {
+      setLoginMode('student');
+      setValue('email', '');
+      setValue('password', '');
+      setLocalError(res.message || 'Please sign in via the Student tab using your Admission Number or Roll Number.');
     } else if (res?.isAccessDenied) {
-      // Account blocked by admin — show dedicated Access Denied popup
       setAccessDeniedMessage(res.message || 'Your account has been disabled by the administrator.');
       setShowAccessDeniedModal(true);
     } else if (res?.isMaintenance || isMaintenanceMode) {
       setShowMaintenanceModal(true);
       setMaintenanceCountdown(8);
     } else {
-      // Parse error for brute-force info
       const msg = res?.message || error || "";
-
       if (res?.attemptsLeft !== undefined) {
         setAttemptsLeft(res.attemptsLeft);
       }
-
-      // "Account temporarily locked... Try again in X minutes."
       const lockedMatch = msg.match(/Try again in (\d+) minutes?/i);
       if (lockedMatch || msg.toLowerCase().includes('locked')) {
         setIsLocked(true);
-        const minutes = lockedMatch ? parseInt(lockedMatch[1]) : 15;
+        const minutes = lockedMatch ? parseInt(lockedMatch[1], 10) : 15;
         setLockCountdown(minutes * 60);
         setAttemptsLeft(0);
       }
@@ -268,7 +450,7 @@ export default function LoginPage() {
     setIsVerifying(true);
     setOtpError("");
 
-    const res = await login(pendingEmail, pendingPass, rememberMe, null, otpCode);
+    const res = await login(pendingEmail, pendingPass, rememberMe, null, otpCode, loginMode);
     setIsVerifying(false);
 
     if (res?.success && !res.requireOtp) {
@@ -283,11 +465,14 @@ export default function LoginPage() {
     const isAdmin = cleanEmail === 'admin@gmail.com' || cleanEmail === 'admin@gamil.com' || user?.role === 'Admin';
     const isTeacher = user?.role === 'Teacher';
     const isAccountant = user?.role === 'Accountant';
+    const isLibrarian = user?.role === 'Librarian';
 
     if (isSuperAdmin || isAdmin) {
       window.location.href = '/dashboard';
     } else if (isAccountant) {
       window.location.href = '/dashboard/accountant';
+    } else if (isLibrarian) {
+      window.location.href = '/dashboard/library';
     } else if (isTeacher) {
       window.location.href = '/dashboard/teacher';
     } else if (user?.role === 'Student') {
@@ -297,21 +482,136 @@ export default function LoginPage() {
     }
   };
 
-  const handleRoleClick = (role) => {
-    setValue("email", role.email);
-    setValue("password", role.pass);
-  };
-
-  const demoRoles = [
-    { id: "superadmin", label: "SUPER ADMIN", email: "super@gmail.com", pass: "school" },
-    { id: "admin", label: "ADMIN", email: "admin@gmail.com", pass: "school" },
-    { id: "teacher", label: "TEACHER", email: "teacher@gmail.com", pass: "123456" },
-    { id: "student", label: "STUDENT", email: "student@gmail.com", pass: "123456" },
-  ];
-
   if (!mounted) return null;
 
-  const inputClass = "w-full pl-14 pr-4 py-3.5 rounded-xl focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all font-medium border border-zinc-200 dark:border-zinc-200 bg-white dark:bg-white text-zinc-900 dark:text-zinc-900 placeholder-zinc-400 dark:placeholder-zinc-600";
+  const displayedError = localError || error || urlError;
+
+  // ────────────────────────────────────────────────
+  // STUDENT FIRST-TIME PASSWORD CREATION SCREEN
+  // ────────────────────────────────────────────────
+  if (showStudentSetup) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-zinc-50 dark:bg-white transition-colors duration-300">
+        <div className="absolute top-6 left-6 right-6 flex justify-between items-center">
+          <button
+            type="button"
+            onClick={() => setShowStudentSetup(false)}
+            className="flex items-center gap-2 text-zinc-800 font-semibold hover:opacity-80 transition-opacity text-sm cursor-pointer"
+          >
+            <ArrowLeft size={16} /> Back to Login
+          </button>
+          <ThemeToggle />
+        </div>
+
+        <div className="w-full max-w-[440px] bg-white rounded-2xl p-8 sm:p-10 border border-zinc-200 shadow-lg">
+          <div className="text-center mb-6">
+            <div className="w-14 h-14 bg-emerald-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+              <KeyRound className="w-7 h-7 text-emerald-700" />
+            </div>
+            <h2 className="text-2xl font-bold text-zinc-900">
+              {setupStep === 1 ? 'Student First-Time Setup' : 'Create Your Password'}
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-500 mt-1">
+              {setupStep === 1
+                ? 'Enter your Admission Number or Roll Number to set up your login password.'
+                : 'Set a password you will use to sign in to your Student Dashboard.'}
+            </p>
+          </div>
+
+          {setupError && (
+            <div className="p-3.5 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              {setupError}
+            </div>
+          )}
+
+          {setupStep === 1 ? (
+            <form onSubmit={handleCheckStudentSetup} className="space-y-4">
+              <div className="relative flex items-center w-full">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-400 z-10">
+                  <GraduationCap className="h-5 w-5" />
+                </div>
+                <input
+                  type="text"
+                  value={setupIdentifier}
+                  onChange={(e) => setSetupIdentifier(e.target.value)}
+                  placeholder="Admission No or Roll No (e.g. ADM260001)"
+                  className="w-full h-12 pl-12 pr-4 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  required
+                  autoFocus
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={setupLoading}
+                className="w-full py-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-sm transition-all disabled:opacity-60 cursor-pointer"
+              >
+                {setupLoading ? 'VERIFYING...' : 'VERIFY STUDENT NUMBER'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleCompleteStudentSetup} className="space-y-4">
+              {setupStudent && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+                  <div className="font-bold text-sm">{setupStudent.fullName}</div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-[11px] text-emerald-800">
+                    {setupStudent.admissionNo && <span>Adm: <strong>{setupStudent.admissionNo}</strong></span>}
+                    {setupStudent.rollNo && <span>Roll: <strong>{setupStudent.rollNo}</strong></span>}
+                    {setupStudent.className && <span>Class: <strong>{setupStudent.className}</strong></span>}
+                  </div>
+                </div>
+              )}
+
+              <div className="relative flex items-center w-full">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-400 z-10">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <input
+                  type={showSetupPassword ? "text" : "password"}
+                  value={setupPassword}
+                  onChange={(e) => setSetupPassword(e.target.value)}
+                  placeholder="Create Password (min 6 characters)"
+                  className="w-full h-12 pl-12 pr-12 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  required
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowSetupPassword(!showSetupPassword)}
+                  aria-label={showSetupPassword ? "Hide password" : "Show password"}
+                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center justify-center text-zinc-400 hover:text-zinc-600 focus:outline-none cursor-pointer z-10"
+                >
+                  {showSetupPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
+
+              <div className="relative flex items-center w-full">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-400 z-10">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <input
+                  type={showSetupPassword ? "text" : "password"}
+                  value={setupConfirmPassword}
+                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                  placeholder="Confirm Password"
+                  className="w-full h-12 pl-12 pr-12 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={setupLoading}
+                className="w-full py-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-sm transition-all disabled:opacity-60 cursor-pointer"
+              >
+                {setupLoading ? 'SAVING PASSWORD...' : 'CREATE PASSWORD & GO TO LOGIN'}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // ────────────────────────────────────────────────
   // OTP SCREEN
@@ -343,7 +643,6 @@ export default function LoginPage() {
             />
           </div>
 
-          {/* Timer Display */}
           <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400 font-medium px-1">
             <span className="flex items-center gap-1.5 shrink-0">
               <Timer size={14} className={otpTimer > 0 ? "text-emerald-500 animate-pulse" : "text-rose-500"} />
@@ -398,7 +697,6 @@ export default function LoginPage() {
           <ThemeToggle />
         </div>
         <div className="w-full max-w-[440px] bg-white rounded-2xl p-8 sm:p-10 border border-rose-200 shadow-xl text-center">
-          {/* Lock icon with pulsing ring */}
           <div className="relative w-20 h-20 mx-auto mb-6">
             <div className="absolute inset-0 bg-rose-100 rounded-full animate-ping opacity-30"></div>
             <div className="relative w-20 h-20 bg-rose-100 rounded-full flex items-center justify-center">
@@ -414,7 +712,6 @@ export default function LoginPage() {
             For security, your account has been temporarily locked. An alert has been sent to the administrator.
           </p>
 
-          {/* Countdown Timer */}
           <div className="bg-rose-50 border border-rose-100 rounded-2xl p-6 mb-8">
             <div className="flex items-center justify-center gap-2 text-rose-500 text-xs font-bold uppercase tracking-wider mb-3">
               <Timer className="w-4 h-4" />
@@ -426,7 +723,6 @@ export default function LoginPage() {
             <p className="text-xs text-rose-400 mt-2">minutes : seconds</p>
           </div>
 
-          {/* Progress bar */}
           <div className="w-full bg-zinc-100 rounded-full h-1.5 mb-6 overflow-hidden">
             <div
               className="bg-rose-500 h-1.5 rounded-full transition-all duration-1000"
@@ -460,23 +756,61 @@ export default function LoginPage() {
       <div className="w-full max-w-[440px] bg-white dark:bg-zinc-50 rounded-2xl p-8 sm:p-10 border border-zinc-100 dark:border-zinc-200">
 
         {/* Header */}
-        <div className="text-center mb-8">
-          <div className="mb-6 flex justify-center">
+        <div className="text-center mb-6">
+          <div className="mb-5 flex justify-center">
             <StoofiLogo size="lg" />
           </div>
           <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-900">Welcome Back</h1>
-          <p className="text-zinc-500 dark:text-zinc-500 mt-1 text-sm font-medium">Log in to your account</p>
+          <p className="text-zinc-500 dark:text-zinc-500 mt-1 text-sm font-medium">
+            {loginMode === 'student'
+              ? 'Sign in with your Admission or Roll Number'
+              : 'Log in to your staff or admin account'}
+          </p>
         </div>
 
+        {/* Role Mode Switcher: Staff/Teacher (Email) vs Student (Admission/Roll No) */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-zinc-100 rounded-xl border border-zinc-200 mb-5">
+          <button
+            type="button"
+            onClick={() => switchLoginMode('staff')}
+            className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              loginMode === 'staff'
+                ? 'bg-white text-[#084A86] shadow-xs border border-zinc-200'
+                : 'text-zinc-500 hover:text-zinc-800'
+            }`}
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            <span>Staff / Teacher</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => switchLoginMode('student')}
+            className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              loginMode === 'student'
+                ? 'bg-white text-[#084A86] shadow-xs border border-zinc-200'
+                : 'text-zinc-500 hover:text-zinc-800'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            <span>Student</span>
+          </button>
+        </div>
 
+        {/* Success Message after first-time password creation */}
+        {setupSuccessMsg && (
+          <div className="p-3.5 mb-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-start gap-2.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+            <span>{setupSuccessMsg}</span>
+          </div>
+        )}
 
         {/* Error Message */}
-        {(error || urlError) && !showMaintenanceModal && !isBackendIssueString(error) && !isBackendIssueString(urlError) && (
+        {displayedError && !showMaintenanceModal && !isBackendIssueString(displayedError) && (
           <div className="p-4 mb-4 rounded-xl bg-rose-50 dark:bg-rose-50 border border-rose-100 dark:border-rose-200 text-rose-600 dark:text-rose-600 text-sm font-medium flex items-start gap-3">
             <svg className="w-5 h-5 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            <span>{error || urlError}</span>
+            <span>{displayedError}</span>
           </div>
         )}
 
@@ -485,12 +819,16 @@ export default function LoginPage() {
           <div className="space-y-2">
             <div className="relative flex items-center w-full">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-400 z-10">
-                <Mail className="h-5 w-5 text-zinc-400 transition-colors" />
+                {loginMode === 'student' ? (
+                  <GraduationCap className="h-5 w-5 text-zinc-400 transition-colors" />
+                ) : (
+                  <Mail className="h-5 w-5 text-zinc-400 transition-colors" />
+                )}
               </div>
               <input
                 {...register("email")}
                 type="text"
-                placeholder="Email Address or Username"
+                placeholder={loginMode === 'student' ? "Admission No or Roll No (e.g. ADM260001)" : "Email Address"}
                 className="w-full h-12 pl-12 pr-4 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
                 disabled={isLocked}
               />
@@ -506,7 +844,7 @@ export default function LoginPage() {
               <input
                 {...register("password")}
                 type={showPassword ? "text" : "password"}
-                placeholder="Password"
+                placeholder={loginMode === 'student' ? "Password (leave blank if 1st time)" : "Password"}
                 className="w-full h-12 pl-12 pr-12 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
                 disabled={isLocked}
               />
@@ -539,9 +877,19 @@ export default function LoginPage() {
               </div>
               <span className="text-sm font-medium text-zinc-600 dark:text-zinc-600 group-hover:text-zinc-900 transition-colors">Remember me</span>
             </label>
-            <Link href="/forgot-password" className="text-sm font-bold text-zinc-800 hover:text-zinc-600 transition-colors">
-              Forgot Password?
-            </Link>
+            {loginMode === 'student' ? (
+              <button
+                type="button"
+                onClick={() => openStudentSetup()}
+                className="text-xs sm:text-sm font-bold text-[#084A86] hover:underline transition-colors cursor-pointer"
+              >
+                First time? Create Password
+              </button>
+            ) : (
+              <Link href="/forgot-password" className="text-sm font-bold text-zinc-800 hover:text-zinc-600 transition-colors">
+                Forgot Password?
+              </Link>
+            )}
           </div>
 
           <button
@@ -554,7 +902,7 @@ export default function LoginPage() {
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-            ) : "SIGN IN"}
+            ) : (loginMode === 'student' ? "STUDENT SIGN IN" : "SIGN IN")}
           </button>
         </form>
 
@@ -573,7 +921,6 @@ export default function LoginPage() {
       {showAccessDeniedModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="w-full max-w-sm bg-white rounded-2xl p-8 shadow-2xl border border-red-100 text-center">
-            {/* Icon */}
             <div className="relative w-20 h-20 mx-auto mb-5">
               <div className="absolute inset-0 bg-red-100 rounded-full animate-ping opacity-20"></div>
               <div className="relative w-20 h-20 bg-red-100 rounded-full flex items-center justify-center">
@@ -604,7 +951,6 @@ export default function LoginPage() {
       {showMaintenanceModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="relative w-full max-w-md bg-white dark:bg-zinc-900 rounded-3xl p-6 sm:p-8 shadow-2xl border border-zinc-200 dark:border-zinc-800 text-center">
-            {/* Animated Pulsing Server/Database Icon */}
             <div className="relative w-20 h-20 mx-auto mb-5">
               <div className="absolute inset-0 bg-emerald-500/20 rounded-full animate-ping opacity-50"></div>
               <div className="relative w-20 h-20 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-center">
@@ -612,23 +958,19 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {/* Badge */}
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold uppercase tracking-wider mb-3">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
               Application Maintenance & Cloud Sync
             </div>
 
-            {/* Title */}
             <h3 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-white mb-2">
               Database Is Momentarily Syncing
             </h3>
 
-            {/* Description */}
             <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed mb-6">
               Our cloud database is currently performing a brief automatic maintenance refresh. All student records, admissions, and account sessions remain 100% secure.
             </p>
 
-            {/* Countdown Card */}
             <div className="bg-zinc-50 dark:bg-zinc-800/60 rounded-2xl p-4 border border-zinc-200 dark:border-zinc-700 mb-6">
               <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 font-medium mb-2">
                 <span>Automatic Reconnection</span>
@@ -647,7 +989,6 @@ export default function LoginPage() {
               </p>
             </div>
 
-            {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-3">
               <button
                 type="button"

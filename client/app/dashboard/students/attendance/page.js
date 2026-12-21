@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { sortClassesAcademic } from '@/lib/academicUtils';
+import { getKarachiDateString } from '@/lib/attendanceUtils';
 import api from '@/services/api';
 
 const DEFAULT_CLASSES = [
@@ -32,7 +33,7 @@ export default function StudentAttendancePage() {
   const [formData, setFormData] = useState({
     class: '',
     section: '',
-    attendanceDate: new Date().toISOString().split('T')[0]
+    attendanceDate: getKarachiDateString()
   });
 
   const [classes, setClasses] = useState(DEFAULT_CLASSES);
@@ -41,6 +42,7 @@ export default function StudentAttendancePage() {
   const [isSearched, setIsSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState({ type: '', text: '' });
 
   useEffect(() => {
     fetchOptions();
@@ -121,22 +123,39 @@ export default function StudentAttendancePage() {
     }
 
     setLoading(true);
+    setSaveNotice({ type: '', text: '' });
     try {
       const res = await api.get(`/student-attendance?class=${encodeURIComponent(formData.class)}&section=${encodeURIComponent(formData.section)}&date=${formData.attendanceDate}`);
-      if (res.success && Array.isArray(res.data) && res.data.length > 0) {
-        setStudents(res.data);
+      if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
+        const normalized = res.data.map(st => ({
+          ...st,
+          studentId: st.studentId || st._id,
+          name: st.name || st.studentName || 'Student',
+          studentName: st.studentName || st.name || 'Student',
+          admissionNo: st.admissionNo || 'N/A',
+          rollNo: st.rollNo || st.rollNumber || '-',
+          status: st.status || 'Present',
+          note: st.note || ''
+        }));
+        setStudents(normalized);
         setIsSearched(true);
       } else {
-        const stuRes = await api.get(`/student?className=${encodeURIComponent(formData.class)}&section=${encodeURIComponent(formData.section)}`).catch(() => null);
+        const stuRes = await api.get(`/student?className=${encodeURIComponent(formData.class)}&section=${encodeURIComponent(formData.section)}&limit=500`).catch(() => null);
         if (stuRes && stuRes.success && Array.isArray(stuRes.data) && stuRes.data.length > 0) {
-          const mapped = stuRes.data.map(st => ({
-            studentId: st._id,
-            admissionNo: st.admissionNo || st.rollNumber || 'N/A',
-            rollNo: st.rollNumber || '1',
-            name: `${st.firstName || ''} ${st.lastName || ''}`.trim() || st.fullName || 'Student',
-            status: 'Present',
-            note: ''
-          }));
+          const mapped = stuRes.data.map(st => {
+            const fullName = st.studentName || st.fullName || `${st.firstName || ''} ${st.lastName || ''}`.trim() || st.name || 'Student';
+            return {
+              studentId: st._id,
+              admissionNo: st.admissionNo || 'N/A',
+              rollNo: st.rollNo || st.rollNumber || '-',
+              name: fullName,
+              studentName: fullName,
+              className: st.className || formData.class,
+              section: st.section || formData.section,
+              status: 'Present',
+              note: ''
+            };
+          });
           setStudents(mapped);
         } else {
           setStudents([]);
@@ -165,19 +184,28 @@ export default function StudentAttendancePage() {
   };
 
   const handleSave = async () => {
+    if (students.length === 0) return;
     try {
       setSaving(true);
+      setSaveNotice({ type: '', text: '' });
       const res = await api.post('/student-attendance', {
         date: formData.attendanceDate,
+        className: formData.class,
+        section: formData.section,
+        attendance: students,
         attendanceData: students
       });
-      if (res.success) {
-        alert('Attendance saved successfully!');
+      if (res?.success) {
+        const msg = res.message || `Attendance saved successfully for ${students.length} student(s)!`;
+        setSaveNotice({ type: 'success', text: msg });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('stoofi_attendance_updated', { detail: { date: formData.attendanceDate } }));
+        }
       } else {
-        alert(res.message || 'Failed to save attendance');
+        setSaveNotice({ type: 'error', text: res?.message || 'Failed to save attendance' });
       }
     } catch (e) {
-      alert('Failed to save attendance. Please try again.');
+      setSaveNotice({ type: 'error', text: e?.response?.data?.message || e?.message || 'Failed to save attendance. Please try again.' });
     } finally {
       setSaving(false);
     }
@@ -267,6 +295,16 @@ export default function StudentAttendancePage() {
           </div>
         </div>
       </div>
+
+      {saveNotice.text && (
+        <div className={`px-4 py-3 rounded-xl border text-sm font-semibold ${
+          saveNotice.type === 'success'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-rose-50 border-rose-200 text-rose-800'
+        }`}>
+          {saveNotice.text}
+        </div>
+      )}
 
       {isSearched && (
         <div className="bg-white border border-zinc-200 rounded-xl shadow-xs overflow-hidden">

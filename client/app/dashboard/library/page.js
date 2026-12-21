@@ -27,22 +27,27 @@ export default function LibraryDashboardHub() {
   const [members, setMembers] = useState([]);
   const [issues, setIssues] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [attendanceStats, setAttendanceStats] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [bRes, mRes, iRes, cRes] = await Promise.all([
+      const [bRes, mRes, iRes, cRes, statsRes] = await Promise.all([
         api.get('/book').catch(() => null),
         api.get('/library-member').catch(() => null),
         api.get('/issue-book').catch(() => null),
-        api.get('/book-category').catch(() => null)
+        api.get('/book-category').catch(() => null),
+        api.get('/dashboard/stats').catch(() => null)
       ]);
 
       if (bRes?.success && Array.isArray(bRes.data)) setBooks(bRes.data);
       if (mRes?.success && Array.isArray(mRes.data)) setMembers(mRes.data);
       if (iRes?.success && Array.isArray(iRes.data)) setIssues(iRes.data);
       if (cRes?.success && Array.isArray(cRes.data)) setCategories(cRes.data);
+      if (statsRes?.success && statsRes.data?.stats?.attendance) {
+        setAttendanceStats(statsRes.data.stats.attendance);
+      }
     } catch (err) {
       console.error('Error fetching library overview:', err);
     } finally {
@@ -52,6 +57,28 @@ export default function LibraryDashboardHub() {
 
   useEffect(() => {
     fetchData();
+    const interval = setInterval(fetchData, 20000);
+    const onRefresh = () => fetchData();
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) fetchData();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('stoofi_attendance_updated', onRefresh);
+      window.addEventListener('focus', onRefresh);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('stoofi_attendance_updated', onRefresh);
+        window.removeEventListener('focus', onRefresh);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
   }, []);
 
   const todayStr = new Date().toISOString().split('T')[0];
@@ -167,6 +194,32 @@ export default function LibraryDashboardHub() {
           </div>
         </div>
       </div>
+
+      {/* Live Attendance Snapshot */}
+      {attendanceStats && (
+        <div className="bg-white border border-zinc-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-[#084A86] shrink-0">
+              <Users className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#084A86]">
+                Today&apos;s Live Attendance
+              </div>
+              <div className="text-xs text-zinc-600 mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-semibold">
+                <span>Students: <strong className="text-zinc-950">{attendanceStats.studentsPresent ?? 0} / {attendanceStats.studentsTotal ?? 0}</strong> ({attendanceStats.studentAttPercent ?? 0}%)</span>
+                <span>Staff: <strong className="text-zinc-950">{attendanceStats.staffPresent ?? 0} / {attendanceStats.staffTotal ?? 0}</strong> ({attendanceStats.staffAttPercent ?? 0}%)</span>
+                {(attendanceStats.studentsMarked ?? 0) > 0 && (
+                  <span className="text-zinc-500">Marked: {attendanceStats.studentsMarked} · A: {attendanceStats.studentsAbsent ?? 0} · L: {attendanceStats.studentsLate ?? 0}</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full self-start sm:self-auto">
+            Live Sync
+          </span>
+        </div>
+      )}
 
       {/* Module Navigation Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

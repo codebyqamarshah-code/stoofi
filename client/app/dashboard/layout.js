@@ -443,10 +443,38 @@ export default function DashboardLayout({ children }) {
     Promise.resolve(checkAuth()).finally(() => {
       if (active) setAuthChecked(true);
     });
+
+    // Continuously verify session so deleted/disabled accounts are kicked out immediately
+    const verifySession = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      checkAuth();
+    };
+    const interval = setInterval(verifySession, 20000);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', verifySession);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', verifySession);
+    }
+
     return () => {
       active = false;
+      clearInterval(interval);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', verifySession);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', verifySession);
+      }
     };
   }, []);
+
+  // Re-verify account validity whenever navigating between dashboard pages
+  useEffect(() => {
+    if (mounted && authChecked) {
+      checkAuth();
+    }
+  }, [pathname]);
 
   useEffect(() => {
     if (user?.role) {
