@@ -147,7 +147,6 @@ export async function POST(req) {
       }, { status: 400 });
     }
 
-<<<<<<< HEAD
     const resolvedStartDate = startStr || sess?.startDate || '';
     const resolvedEndDate = endStr || sess?.endDate || '';
     if (resolvedStartDate && resolvedEndDate && resolvedStartDate > resolvedEndDate) {
@@ -166,11 +165,7 @@ export async function POST(req) {
           : `${parsedStartYear} - ${parsedEndYear}`
         : `${sessionYear} - ${sessionYear + 1}`);
     const title = `${prog.name} — ${finalDuration} (${aff.name})`;
-=======
-    const sessionYear = sess?.year || new Date().getFullYear();
-    const title = `${prog.name} — ${sess?.name || sessionYear} (${aff.name})`;
     const normalizedFeePlan = sanitizeFeePlan(feePlan);
->>>>>>> 0b7483f (programs , homework flow)
 
     const offering = await ProgramOffering.create({
       title,

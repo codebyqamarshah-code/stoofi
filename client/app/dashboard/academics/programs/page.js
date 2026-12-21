@@ -411,7 +411,6 @@ function AcademicProgramsPage() {
 
   const handleQuickSaveAffiliation = async (e) => {
     e.preventDefault();
-<<<<<<< HEAD
     setModalError('');
     const { data, error } = validateAffiliationInput({
       ...quickAffForm,
@@ -421,58 +420,25 @@ function AcademicProgramsPage() {
     if (error) {
       setModalError(error);
       showMsg('error', error);
-=======
-    const trimmedName = quickAffForm.name?.trim();
-    const trimmedCode = quickAffForm.code?.trim().toUpperCase();
-    if (!trimmedName || !trimmedCode) {
-      showMsg('error', 'University/Affiliation name and code are required.');
-      return;
-    }
-    const dup = affiliations.find(
-      a => a.name?.trim().toLowerCase() === trimmedName.toLowerCase() || a.code?.trim().toUpperCase() === trimmedCode
-    );
-    if (dup) {
-      showMsg('error', `Affiliation "${dup.name} (${dup.code})" already exists.`);
->>>>>>> 0b7483f (programs , homework flow)
       return;
     }
 
     try {
       setActionLoading(true);
-<<<<<<< HEAD
       const res = await academicApi.createAffiliation(data);
       showMsg('success', 'Affiliation registered successfully!');
       const newAff = res?.data || res;
       if (newAff?._id) {
         setAffiliations(prev => [...(Array.isArray(prev) ? prev : []), newAff]);
-=======
-      const res = await academicApi.createAffiliation({
-        name: trimmedName,
-        code: trimmedCode,
-        type: quickAffForm.type || 'University',
-        validityFrom: quickAffForm.validityFrom || '',
-        validityTo: quickAffForm.validityTo || '',
-        approvalReference: quickAffForm.approvalReference || '',
-        authorizationStatus: 'Approved'
-      });
-      showMsg('success', 'Affiliation registered successfully!');
-      const newAff = res?.data || res;
-      if (newAff?._id) {
-        setAffiliations(prev => [...prev, newAff]);
->>>>>>> 0b7483f (programs , homework flow)
         setOfferingForm(prev => ({ ...prev, affiliationId: String(newAff._id) }));
       }
       setQuickAffModalOpen(false);
       setQuickAffForm({ name: '', code: '', type: 'University', validityFrom: '', validityTo: '', approvalReference: '' });
       loadAllData();
     } catch (err) {
-<<<<<<< HEAD
       const msg = err?.response?.data?.message || err.message || 'Failed to add affiliation.';
       setModalError(msg);
       showMsg('error', msg);
-=======
-      showMsg('error', err?.response?.data?.message || err.message || 'Failed to add affiliation.');
->>>>>>> 0b7483f (programs , homework flow)
     } finally {
       setActionLoading(false);
     }
@@ -599,23 +565,8 @@ function AcademicProgramsPage() {
     }
   };
 
-  const handleDeleteAffiliation = async (id, name) => {
-    if (!confirm(`Delete affiliation "${name}"?`)) return;
-    try {
-      setActionLoading(true);
-      await academicApi.deleteAffiliation(id);
-      showMsg('success', 'Affiliation deleted successfully.');
-      loadAllData();
-    } catch (err) {
-      showMsg('error', err?.response?.data?.message || err.message || 'Cannot delete affiliation.');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   const handleSaveOffering = async (e) => {
     e.preventDefault();
-<<<<<<< HEAD
     setModalError('');
     const sYrNum = extractYearNumber(offeringForm.sessionStartYear);
     const eYrNum = extractYearNumber(offeringForm.sessionEndYear);
@@ -632,17 +583,20 @@ function AcademicProgramsPage() {
       return;
     }
 
-=======
     const rawCustomFees = Array.isArray(offeringForm.feePlan?.customFees) ? offeringForm.feePlan.customFees : [];
     for (let i = 0; i < rawCustomFees.length; i++) {
       const cf = rawCustomFees[i];
       const amt = Number(cf?.amount);
       if (!Number.isFinite(amt) || amt < 0) {
-        showMsg('error', `Custom fee #${i + 1} amount cannot be negative or invalid.`);
+        const msg = `Custom fee #${i + 1} amount cannot be negative or invalid.`;
+        setModalError(msg);
+        showMsg('error', msg);
         return;
       }
       if (!String(cf?.name || '').trim() && amt > 0) {
-        showMsg('error', `Please enter a name for custom fee #${i + 1}.`);
+        const msg = `Please enter a name for custom fee #${i + 1}.`;
+        setModalError(msg);
+        showMsg('error', msg);
         return;
       }
     }
@@ -653,8 +607,6 @@ function AcademicProgramsPage() {
         name: String(f.name).trim(),
         amount: Math.max(0, Number(f.amount) || 0)
       }));
-
->>>>>>> 0b7483f (programs , homework flow)
     try {
       setActionLoading(true);
       const nextFeePlan = {
@@ -671,18 +623,11 @@ function AcademicProgramsPage() {
 
       const payload = {
         ...offeringForm,
-<<<<<<< HEAD
         sessionYear: sYrNum,
         sessionStartDate: String(sYrNum),
         sessionEndDate: String(eYrNum),
         sessionName: eYrNum > sYrNum ? `${sYrNum} - ${eYrNum}` : String(sYrNum),
-        feePlan: {
-          ...offeringForm.feePlan,
-          totalEstimate: total
-        }
-=======
         feePlan: nextFeePlan
->>>>>>> 0b7483f (programs , homework flow)
       };
 
       if (editingItem) {
@@ -1159,13 +1104,8 @@ function AcademicProgramsPage() {
                           <span className="font-bold text-zinc-950 text-right line-clamp-1">{off.affiliationName}</span>
                         </div>
                         <div className="flex items-center justify-between text-zinc-700 font-medium">
-<<<<<<< HEAD
                           <span className="text-zinc-500">Duration & Campus:</span>
                           <span className="font-bold text-zinc-950">{normalizeProgramDuration(off.duration) || off.duration || '2 Year'} · {off.campusName || 'Main Campus'}</span>
-=======
-                          <span className="text-zinc-500">Session & Campus:</span>
-                          <span className="font-bold text-zinc-950">{off.sessionName} · {off.campusName || 'Main Campus'}</span>
->>>>>>> 0b7483f (programs , homework flow)
                         </div>
                         {(off.sessionStartDate || off.sessionEndDate || off.sessionName || off.sessionYear) && (
                           <div className="flex items-center justify-between text-zinc-700 font-medium">
@@ -1439,7 +1379,6 @@ function AcademicProgramsPage() {
                         {a.authorizationStatus}
                       </span>
                     </td>
-<<<<<<< HEAD
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex items-center justify-end gap-1">
                         <button
@@ -1458,23 +1397,6 @@ function AcademicProgramsPage() {
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
-=======
-                    <td className="px-4 py-3.5 text-right space-x-1">
-                      <button
-                        onClick={() => openAffiliationModal(a)}
-                        className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-700 cursor-pointer"
-                        title="Edit"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteAffiliation(a._id, a.name)}
-                        className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-600 cursor-pointer"
-                        title="Delete"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
->>>>>>> 0b7483f (programs , homework flow)
                     </td>
                   </tr>
                 ))}
@@ -1597,20 +1519,7 @@ function AcademicProgramsPage() {
                 </div>
 
                 <div>
-<<<<<<< HEAD
                   <label className="block text-xs font-bold text-zinc-900 mb-1">Program Duration *</label>
-=======
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-bold text-zinc-900">Academic Session *</label>
-                    <button
-                      type="button"
-                      onClick={() => openQuickSessionModal()}
-                      className="text-[11px] font-bold text-[#084A86] hover:underline flex items-center gap-0.5 cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" /> Add / Manage Session
-                    </button>
-                  </div>
->>>>>>> 0b7483f (programs , homework flow)
                   <select
                     value={offeringForm.duration}
                     onChange={e => {
@@ -1628,14 +1537,8 @@ function AcademicProgramsPage() {
                     required
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
                   >
-<<<<<<< HEAD
                     {PROGRAM_DURATION_OPTIONS.map(dur => (
                       <option key={dur} value={dur}>{dur}</option>
-=======
-                    <option value="">-- Choose Session --</option>
-                    {safeSessions.map(s => (
-                      <option key={s._id} value={s._id}>{formatSessionLabel(s)} {s.isCurrent ? '★ Current' : ''}</option>
->>>>>>> 0b7483f (programs , homework flow)
                     ))}
                   </select>
                 </div>
@@ -1948,20 +1851,9 @@ function AcademicProgramsPage() {
                     onChange={e => setQuickAffForm(prev => ({ ...prev, type: e.target.value }))}
                     className="w-full bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm text-zinc-950 font-bold focus:ring-2 focus:ring-[#084A86]"
                   >
-<<<<<<< HEAD
                     {AFFILIATION_ORGANIZATION_TYPES.map(orgType => (
                       <option key={orgType} value={orgType}>{orgType}</option>
                     ))}
-=======
-                    <option value="University">University</option>
-                    <option value="Board of Intermediate & Secondary Education">BISE Board</option>
-                    <option value="Technical Board">Technical Board</option>
-                    <option value="Council">Council</option>
-                    <option value="Medical Council">Medical Council</option>
-                    <option value="Pharmacy Council">Pharmacy Council</option>
-                    <option value="Nursing Council">Nursing Council</option>
-                    <option value="Autonomous Body">Autonomous Body</option>
->>>>>>> 0b7483f (programs , homework flow)
                   </select>
                 </div>
               </div>

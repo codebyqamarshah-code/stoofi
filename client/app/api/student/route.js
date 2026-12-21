@@ -113,17 +113,10 @@ export async function GET(req) {
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
     const rawLimit = parseInt(searchParams.get('limit') || '0', 10);
     const view = searchParams.get('view') || searchParams.get('select') || '';
-<<<<<<< HEAD
     const isCompact = view === 'compact' || searchParams.get('compact') === 'true' || rawLimit > 30;
     const requestedLimit = rawLimit > 0 ? rawLimit : (isCompact ? 100 : 20);
     const limit = isCompact ? Math.min(Math.max(1, requestedLimit), 1000) : Math.min(Math.max(1, requestedLimit), 25);
-    const search = searchParams.get('search') || '';
-=======
-    const isCompact = view === 'compact' || searchParams.get('compact') === 'true';
-    const requestedLimit = rawLimit > 0 ? rawLimit : (isCompact ? 100 : 50);
-    const limit = Math.min(Math.max(1, requestedLimit), 200);
     const search = searchParams.get('search') || searchParams.get('q') || '';
->>>>>>> 0b7483f (programs , homework flow)
     const className = searchParams.get('className') || '';
     const section = searchParams.get('section') || '';
     const rollNo = searchParams.get('rollNo') || '';
@@ -189,33 +182,19 @@ export async function GET(req) {
                 { lastName: { $regex: escapeRegex(parts.slice(1).join(' ')), $options: 'i' } }
               ]
             },
-<<<<<<< HEAD
-            { studentName: { $regex: n, $options: 'i' } },
-            { fullName: { $regex: n, $options: 'i' } },
-            { firstName: { $regex: n, $options: 'i' } },
-            { lastName: { $regex: n, $options: 'i' } }
-=======
             { firstName: { $regex: escapedName, $options: 'i' } },
             { lastName: { $regex: escapedName, $options: 'i' } },
             { studentName: { $regex: escapedName, $options: 'i' } },
             { fullName: { $regex: escapedName, $options: 'i' } }
->>>>>>> 0b7483f (programs , homework flow)
           ]
         });
       } else {
         andConditions.push({
           $or: [
-<<<<<<< HEAD
-            { studentName: { $regex: n, $options: 'i' } },
-            { fullName: { $regex: n, $options: 'i' } },
-            { firstName: { $regex: n, $options: 'i' } },
-            { lastName: { $regex: n, $options: 'i' } }
-=======
             { firstName: { $regex: escapedName, $options: 'i' } },
             { lastName: { $regex: escapedName, $options: 'i' } },
             { studentName: { $regex: escapedName, $options: 'i' } },
             { fullName: { $regex: escapedName, $options: 'i' } }
->>>>>>> 0b7483f (programs , homework flow)
           ]
         });
       }
