@@ -52,6 +52,7 @@ export default function LoginPage() {
   const [setupPassword, setSetupPassword] = useState('');
   const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
   const [showSetupPassword, setShowSetupPassword] = useState(false);
+  const [showSetupConfirmPassword, setShowSetupConfirmPassword] = useState(false);
   const [setupError, setSetupError] = useState('');
   const [setupLoading, setSetupLoading] = useState(false);
 
@@ -270,6 +271,8 @@ export default function LoginPage() {
     setSetupError('');
     setSetupPassword('');
     setSetupConfirmPassword('');
+    setShowSetupPassword(false);
+    setShowSetupConfirmPassword(false);
     const nextId = String(prefillId || getValues('email') || '').trim();
     setSetupIdentifier(nextId);
     if (prefillStudent) {
@@ -503,7 +506,7 @@ export default function LoginPage() {
           <ThemeToggle />
         </div>
 
-        <div className="w-full max-w-[440px] bg-white rounded-2xl p-8 sm:p-10 border border-zinc-200 shadow-lg">
+        <div className="w-full max-w-[440px] bg-white rounded-2xl p-6 sm:p-8 border border-zinc-200 shadow-lg">
           <div className="text-center mb-6">
             <div className="w-14 h-14 bg-emerald-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <KeyRound className="w-7 h-7 text-emerald-700" />
@@ -526,8 +529,8 @@ export default function LoginPage() {
 
           {setupStep === 1 ? (
             <form onSubmit={handleCheckStudentSetup} className="space-y-4">
-              <div className="relative flex items-center w-full">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-400 z-10">
+              <div className="relative w-full">
+                <div className="absolute inset-y-0 left-0 w-11 flex items-center justify-center pointer-events-none text-zinc-400 z-10">
                   <GraduationCap className="h-5 w-5" />
                 </div>
                 <input
@@ -535,7 +538,7 @@ export default function LoginPage() {
                   value={setupIdentifier}
                   onChange={(e) => setSetupIdentifier(e.target.value)}
                   placeholder="Admission No or Roll No (e.g. ADM260001)"
-                  className="w-full h-12 pl-12 pr-4 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  className="w-full h-12 pl-11 pr-4 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                   required
                   autoFocus
                 />
@@ -562,16 +565,16 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <div className="relative flex items-center w-full">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-400 z-10">
+              <div className="relative w-full">
+                <div className="absolute inset-y-0 left-0 w-11 flex items-center justify-center pointer-events-none text-zinc-400 z-10">
                   <Lock className="h-5 w-5" />
                 </div>
                 <input
                   type={showSetupPassword ? "text" : "password"}
                   value={setupPassword}
                   onChange={(e) => setSetupPassword(e.target.value)}
-                  placeholder="Create Password (min 6 characters)"
-                  className="w-full h-12 pl-12 pr-12 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  placeholder="Password (min 6 chars)"
+                  className="w-full h-12 pl-11 pr-11 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                   required
                   autoFocus
                 />
@@ -579,24 +582,32 @@ export default function LoginPage() {
                   type="button"
                   onClick={() => setShowSetupPassword(!showSetupPassword)}
                   aria-label={showSetupPassword ? "Hide password" : "Show password"}
-                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center justify-center text-zinc-400 hover:text-zinc-600 focus:outline-none cursor-pointer z-10"
+                  className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-zinc-400 hover:text-zinc-600 focus:outline-none cursor-pointer z-10"
                 >
                   {showSetupPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
 
-              <div className="relative flex items-center w-full">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-400 z-10">
+              <div className="relative w-full">
+                <div className="absolute inset-y-0 left-0 w-11 flex items-center justify-center pointer-events-none text-zinc-400 z-10">
                   <Lock className="h-5 w-5" />
                 </div>
                 <input
-                  type={showSetupPassword ? "text" : "password"}
+                  type={showSetupConfirmPassword ? "text" : "password"}
                   value={setupConfirmPassword}
                   onChange={(e) => setSetupConfirmPassword(e.target.value)}
                   placeholder="Confirm Password"
-                  className="w-full h-12 pl-12 pr-12 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  className="w-full h-12 pl-11 pr-11 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                   required
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowSetupConfirmPassword(!showSetupConfirmPassword)}
+                  aria-label={showSetupConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                  className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-zinc-400 hover:text-zinc-600 focus:outline-none cursor-pointer z-10"
+                >
+                  {showSetupConfirmPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
               </div>
 
               <button
@@ -837,22 +848,22 @@ export default function LoginPage() {
           </div>
 
           <div className="space-y-2">
-            <div className="relative flex items-center w-full">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-zinc-400 z-10">
+            <div className="relative w-full">
+              <div className="absolute inset-y-0 left-0 w-11 flex items-center justify-center pointer-events-none text-zinc-400 z-10">
                 <Lock className="h-5 w-5 text-zinc-400 transition-colors" />
               </div>
               <input
                 {...register("password")}
                 type={showPassword ? "text" : "password"}
                 placeholder={loginMode === 'student' ? "Password (leave blank if 1st time)" : "Password"}
-                className="w-full h-12 pl-12 pr-12 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
+                className="w-full h-12 pl-11 pr-11 rounded-xl border border-zinc-200 bg-white text-zinc-900 placeholder-zinc-400 text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
                 disabled={isLocked}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute inset-y-0 right-0 pr-3.5 flex items-center justify-center text-zinc-400 hover:text-zinc-600 focus:outline-none transition-colors cursor-pointer z-10"
+                className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-zinc-400 hover:text-zinc-600 focus:outline-none transition-colors cursor-pointer z-10"
               >
                 {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>

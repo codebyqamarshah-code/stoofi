@@ -14,23 +14,30 @@
 /* ==========================================================================
    1. UNIVERSAL BUTTON SYSTEM & HOME-STYLE HOVER ANIMATION
    ========================================================================== */
+button:not([class*="absolute"]):not([class*="fixed"]):not([class*="sticky"]),
+[role="button"]:not([class*="absolute"]):not([class*="fixed"]):not([class*="sticky"]),
+[data-slot="button"]:not([class*="absolute"]):not([class*="fixed"]):not([class*="sticky"]),
+.btn-primary:not([class*="absolute"]):not([class*="fixed"]):not([class*="sticky"]),
+.btn-stoofi:not([class*="absolute"]):not([class*="fixed"]):not([class*="sticky"]) {
+  position: relative;
+}
+
 button,
 [role="button"],
 [data-slot="button"],
 .btn-primary,
 .btn-stoofi {
-  position: relative;
   transition: transform 250ms var(--ease-smooth), box-shadow 280ms var(--ease-smooth),
     background-color 250ms var(--ease-smooth), border-color 250ms var(--ease-smooth),
     color 250ms var(--ease-smooth) !important;
 }
 
 /* Universal hover lift on all clickable buttons */
-button:not(:disabled):hover,
-[role="button"]:not(:disabled):hover,
-[data-slot="button"]:not(:disabled):hover,
-.btn-primary:not(:disabled):hover,
-.btn-stoofi:not(:disabled):hover {
+button:not(:disabled):not([class*="inset-y-0"]):hover,
+[role="button"]:not(:disabled):not([class*="inset-y-0"]):hover,
+[data-slot="button"]:not(:disabled):not([class*="inset-y-0"]):hover,
+.btn-primary:not(:disabled):not([class*="inset-y-0"]):hover,
+.btn-stoofi:not(:disabled):not([class*="inset-y-0"]):hover {
   transform: translateY(-2px) !important;
 }
 
@@ -56,16 +63,16 @@ button:not(:disabled):hover,
   box-shadow: 0 10px 24px -3px rgba(8, 74, 134, 0.38), 0 4px 10px -2px rgba(8, 74, 134, 0.18) !important;
 }
 
-button:not(:disabled):active,
-[role="button"]:not(:disabled):active,
-[data-slot="button"]:not(:disabled):active {
+button:not(:disabled):not([class*="inset-y-0"]):active,
+[role="button"]:not(:disabled):not([class*="inset-y-0"]):active,
+[data-slot="button"]:not(:disabled):not([class*="inset-y-0"]):active {
   transform: scale(0.97) translateY(0) !important;
 }
 
 /* Base icon micro-bounce inside buttons */
-button:not(:disabled):hover svg,
-[role="button"]:not(:disabled):hover svg,
-[data-slot="button"]:not(:disabled):hover svg {
+button:not(:disabled):not([class*="inset-y-0"]):hover svg,
+[role="button"]:not(:disabled):not([class*="inset-y-0"]):hover svg,
+[data-slot="button"]:not(:disabled):not([class*="inset-y-0"]):hover svg {
   transform: scale(1.1) !important;
   transition: transform 220ms var(--ease-smooth) !important;
 }
