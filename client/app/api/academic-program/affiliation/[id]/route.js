@@ -26,7 +26,6 @@ export async function PUT(req, { params }) {
     }
 
     const body = await req.json();
-<<<<<<< HEAD
     const { data, error } = buildAffiliationPayload(body, { partial: true });
     if (error) {
       return NextResponse.json({ success: false, message: error }, { status: 400 });
@@ -38,58 +37,31 @@ export async function PUT(req, { params }) {
       return NextResponse.json({ success: false, message: 'Validity start date must be before end date.' }, { status: 400 });
     }
 
-    if (data.code) {
-      const duplicate = await Affiliation.findOne({ code: data.code, _id: { $ne: id } }).lean();
-      if (duplicate) {
-        return NextResponse.json(
-          { success: false, message: `An affiliation with code "${data.code}" already exists.` },
-          { status: 400 }
-=======
-    const updatePayload = { ...body };
-    if (updatePayload.name !== undefined) {
-      updatePayload.name = String(updatePayload.name).trim();
-    }
-    if (updatePayload.code !== undefined) {
-      updatePayload.code = String(updatePayload.code).trim().toUpperCase();
-    }
-
-    if (updatePayload.name || updatePayload.code) {
+    if (data.name || data.code) {
       const orChecks = [];
-      if (updatePayload.name) {
-        orChecks.push({ name: { $regex: `^${escapeRegex(updatePayload.name)}$`, $options: 'i' } });
+      if (data.name) {
+        orChecks.push({ name: { $regex: `^${escapeRegex(data.name)}$`, $options: 'i' } });
       }
-      if (updatePayload.code) {
-        orChecks.push({ code: updatePayload.code });
+      if (data.code) {
+        orChecks.push({ code: data.code });
       }
       const duplicate = await Affiliation.findOne({ _id: { $ne: id }, $or: orChecks }).lean();
       if (duplicate) {
         return NextResponse.json(
           { success: false, message: `Another affiliation already uses "${duplicate.name}" or "${duplicate.code}".` },
           { status: 409 }
->>>>>>> 0b7483f (programs , homework flow)
         );
       }
     }
 
-<<<<<<< HEAD
     const aff = await Affiliation.findByIdAndUpdate(id, data, { new: true, runValidators: true });
     if (!aff) return NextResponse.json({ success: false, message: 'Affiliation not found.' }, { status: 404 });
 
     if (aff.name !== existing.name) {
       await Promise.all([
-        ProgramOffering.updateMany({ affiliationId: id }, { $set: { affiliationName: aff.name } }),
-        StudentEnrollment.updateMany({ affiliationId: id }, { $set: { affiliationName: aff.name } })
-      ]);
-=======
-    const aff = await Affiliation.findByIdAndUpdate(id, updatePayload, { new: true, runValidators: true });
-    if (!aff) return NextResponse.json({ success: false, message: 'Affiliation not found.' }, { status: 404 });
-
-    if (updatePayload.name) {
-      await ProgramOffering.updateMany(
-        { affiliationId: aff._id },
-        { $set: { affiliationName: aff.name } }
-      ).catch(() => {});
->>>>>>> 0b7483f (programs , homework flow)
+        ProgramOffering.updateMany({ affiliationId: aff._id }, { $set: { affiliationName: aff.name } }),
+        StudentEnrollment.updateMany({ affiliationId: aff._id }, { $set: { affiliationName: aff.name } })
+      ]).catch(() => {});
     }
 
     return NextResponse.json({ success: true, data: aff });

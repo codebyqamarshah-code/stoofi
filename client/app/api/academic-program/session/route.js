@@ -29,13 +29,6 @@ export async function POST(req) {
 
     await connectDB();
     const body = await req.json();
-<<<<<<< HEAD
-    const { name, year, startDate, endDate, isCurrent, status } = body;
-    if (!name || !year) return NextResponse.json({ success: false, message: 'Name and Year are required.' }, { status: 400 });
-    if (startDate && endDate && String(startDate).trim() > String(endDate).trim()) {
-      return NextResponse.json({ success: false, message: 'Session start date must be before end date.' }, { status: 400 });
-    }
-=======
     const { name, year, startYear, endYear, startDate, endDate, isCurrent, status } = body;
 
     const parsedStart = parseInt(startYear ?? year, 10);
@@ -52,6 +45,13 @@ export async function POST(req) {
     }
 
     const effectiveEnd = !isNaN(parsedEnd) ? parsedEnd : parsedStart + 2;
+    const resolvedStartDate = startDate ? String(startDate).trim() : `${parsedStart}-08-01`;
+    const resolvedEndDate = endDate ? String(endDate).trim() : `${effectiveEnd}-06-30`;
+
+    if (resolvedStartDate && resolvedEndDate && resolvedStartDate > resolvedEndDate) {
+      return NextResponse.json({ success: false, message: 'Session start date must be before end date.' }, { status: 400 });
+    }
+
     const sessionName = String(name || `${parsedStart}-${effectiveEnd}`).trim();
 
     if (!sessionName) {
@@ -71,7 +71,6 @@ export async function POST(req) {
       );
     }
 
->>>>>>> 0b7483f (programs , homework flow)
     if (isCurrent) {
       await AcademicSession.updateMany({}, { $set: { isCurrent: false } });
     }
@@ -80,8 +79,8 @@ export async function POST(req) {
       year: parsedStart,
       startYear: parsedStart,
       endYear: effectiveEnd,
-      startDate: startDate || `${parsedStart}-08-01`,
-      endDate: endDate || `${effectiveEnd}-06-30`,
+      startDate: resolvedStartDate,
+      endDate: resolvedEndDate,
       isCurrent: !!isCurrent,
       status: status || 'Active'
     });

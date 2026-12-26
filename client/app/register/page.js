@@ -310,8 +310,6 @@ export default function RegisterPage() {
     } else if (name === 'confirmPassword') {
       if (!value) err = "Please confirm your password.";
       else if (value !== currentFormData.password) err = "Passwords do not match.";
-    } else if (name === 'schoolName' && (role === 'Super Admin' || role === 'Admin') && !value.trim()) {
-      err = "School Name is required for Super Admin / Admin accounts.";
     }
 
     setFieldErrors(prev => {
@@ -510,19 +508,19 @@ export default function RegisterPage() {
       errors.email = "Enter a valid real email address (e.g. user@domain.com).";
     }
 
-    const passErr = validatePasswordStrict(formData.password);
-    if (passErr) {
-      errors.password = passErr;
+    if (!formData.password) {
+      errors.password = "Password is required.";
+    } else {
+      const passErr = validatePasswordStrict(formData.password);
+      if (passErr) {
+        errors.password = passErr;
+      }
     }
 
     if (!formData.confirmPassword) {
       errors.confirmPassword = "Please confirm your password.";
     } else if (formData.password !== formData.confirmPassword) {
       errors.confirmPassword = "Passwords do not match.";
-    }
-
-    if ((role === 'Super Admin' || role === 'Admin') && !formData.schoolName.trim()) {
-      errors.schoolName = "School Name is required for Super Admin / Admin accounts.";
     }
 
     if (role === 'Student') {
@@ -549,9 +547,14 @@ export default function RegisterPage() {
     }
 
     // Check if any field already has an active error
-    const anyAvailError = availabilityErrors.phone || availabilityErrors.email || availabilityErrors.username || availabilityErrors.cnic;
-    if (Object.keys(errors).length > 0 || anyAvailError) {
+    const activeAvailErrors = ['phone', 'email', 'username', 'cnic']
+      .filter((k) => availabilityErrors[k])
+      .reduce((acc, k) => ({ ...acc, [k]: availabilityErrors[k] }), {});
+    const combinedErrors = { ...activeAvailErrors, ...errors };
+
+    if (Object.keys(combinedErrors).length > 0) {
       setFieldErrors(prev => ({ ...prev, ...errors }));
+      setError(Object.values(combinedErrors)[0] || 'Please fix the highlighted fields before registering.');
       setLoading(false);
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -561,33 +564,35 @@ export default function RegisterPage() {
 
     // Pre-flight check live availability with backend before submitting
     try {
-      const checks = [];
-      if (formData.phone && formData.phone.trim()) {
-        checks.push(api.get(`/auth/check-availability?field=phone&value=${encodeURIComponent(formData.phone.trim())}`));
-      }
-      if (formData.email && formData.email.trim()) {
-        checks.push(api.get(`/auth/check-availability?field=email&value=${encodeURIComponent(formData.email.trim())}`));
-      }
-      if (formData.username && formData.username.trim()) {
-        checks.push(api.get(`/auth/check-availability?field=username&value=${encodeURIComponent(formData.username.trim())}`));
-      }
-      if (formData.cnic && formData.cnic.trim()) {
-        checks.push(api.get(`/auth/check-availability?field=cnic&value=${encodeURIComponent(formData.cnic.trim())}`));
-      }
+      const checkTargets = [
+        formData.phone?.trim() ? { field: 'phone', value: formData.phone.trim() } : null,
+        formData.email?.trim() ? { field: 'email', value: formData.email.trim() } : null,
+        formData.username?.trim() ? { field: 'username', value: formData.username.trim() } : null,
+        formData.cnic?.trim() ? { field: 'cnic', value: formData.cnic.trim() } : null
+      ].filter(Boolean);
 
-      if (checks.length > 0) {
-        const results = await Promise.all(checks);
+      if (checkTargets.length > 0) {
+        const results = await Promise.all(
+          checkTargets.map((item) =>
+            api.get(`/auth/check-availability?field=${item.field}&value=${encodeURIComponent(item.value)}`)
+              .then((res) => ({ item, res }))
+              .catch(() => ({ item, res: null }))
+          )
+        );
         let hasAvailError = false;
-        results.forEach(res => {
-          if (res && res.success && !res.available && res.field) {
-            setAvailabilityErrors(prev => ({ ...prev, [res.field]: res.message }));
-            errors[res.field] = res.message;
+        results.forEach(({ item, res }) => {
+          if (res && res.success && res.available === false) {
+            const targetField = res.field || item.field;
+            const targetMsg = res.message || `${targetField} is already registered.`;
+            setAvailabilityErrors(prev => ({ ...prev, [targetField]: targetMsg }));
+            errors[targetField] = targetMsg;
             hasAvailError = true;
           }
         });
 
         if (hasAvailError) {
           setFieldErrors(prev => ({ ...prev, ...errors }));
+          setError(Object.values(errors)[0] || 'Please use unique email, username, phone, and CNIC values.');
           setLoading(false);
           if (typeof window !== 'undefined') {
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -612,7 +617,7 @@ export default function RegisterPage() {
         password: formData.password,
         phone: formData.phone.trim(),
         cnic: formData.cnic.trim(),
-        schoolName: formData.schoolName.trim(),
+        schoolName: formData.schoolName.trim() || 'Pak Royal College',
         schoolAddress: formData.schoolAddress.trim(),
         address: formData.schoolAddress.trim(),
         dob: formData.dob,
@@ -835,9 +840,11 @@ export default function RegisterPage() {
                 name="lastName"
                 value={formData.lastName}
                 onChange={handleChange}
+                onBlur={(e) => validateSingleField(e.target.name, e.target.value)}
                 placeholder="Enter last name"
                 className={inputClass}
               />
+              {fieldErrors.lastName && <p className="text-rose-500 text-xs font-medium mt-1">{fieldErrors.lastName}</p>}
             </div>
           </div>
 
@@ -1001,7 +1008,7 @@ export default function RegisterPage() {
                 value={formData.password}
                 onChange={handleChange}
                 onBlur={(e) => validateSingleField(e.target.name, e.target.value)}
-                placeholder="Minimum 6 characters"
+                placeholder="Min 8 chars (A-Z, a-z, 0-9, @#$)"
                 className={inputClass}
                 required
               />

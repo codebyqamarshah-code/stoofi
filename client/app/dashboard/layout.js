@@ -1061,11 +1061,16 @@ export default function DashboardLayout({ children }) {
                               key={notif._id || notif.id || Math.random()} 
                               onClick={() => {
                                 setIsNotifOpen(false);
-                                const targetRoute =
+                                const rawRoute =
                                   notif.link ||
                                   (notif.type === 'Registration'
                                     ? '/dashboard/roles/login-permission?tab=pending'
-                                    : '/dashboard/settings/general/notification-setting');
+                                    : '/dashboard/notifications');
+                                const requiresSuperAdmin = rawRoute.startsWith('/dashboard/roles/login-permission') && user?.role !== 'Super Admin';
+                                const targetRoute =
+                                  !requiresSuperAdmin && isRouteAllowed(user?.role, rawRoute, feesMatrix)
+                                    ? rawRoute
+                                    : '/dashboard/notifications';
                                 router.push(targetRoute);
                               }}
                               className={`p-2.5 rounded-lg border cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-200/60 transition-colors ${notif.isRead || notif.read ? 'bg-zinc-50 dark:bg-zinc-100 border-zinc-200' : 'bg-white dark:bg-white border-zinc-300 shadow-xs'}`}
@@ -1103,16 +1108,16 @@ export default function DashboardLayout({ children }) {
                           )}
                         </div>
 
-                        {/* Footer - Navigate to General Settings Notifications Page */}
+                        {/* Footer - Navigate to Notifications Inbox */}
                         <div className="p-2.5 border-t border-zinc-200 dark:border-zinc-200 bg-zinc-50 dark:bg-zinc-100 text-center">
                           <button
                             onClick={() => {
                               setIsNotifOpen(false);
-                              router.push('/dashboard/settings/general/notification-setting');
+                              router.push('/dashboard/notifications');
                             }}
                             className="text-xs font-bold text-[#084A86] hover:underline flex items-center justify-center gap-1 w-full py-1 cursor-pointer"
                           >
-                            <span>Manage All in General Settings</span>
+                            <span>View All Notifications</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
                         </div>

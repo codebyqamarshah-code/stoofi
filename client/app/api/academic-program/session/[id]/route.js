@@ -1,11 +1,17 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { AcademicSession, ProgramOffering } from '@/lib/models';
+import { authenticateRequest } from '@/lib/authGuard';
 
 const escapeRegex = (val) => String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export async function PUT(req, { params }) {
   try {
+    const { error: authError } = await authenticateRequest(req, {
+      allowedRoles: ['Super Admin', 'Admin']
+    });
+    if (authError) return authError;
+
     await connectDB();
     const { id } = await params;
     const body = await req.json();
@@ -27,6 +33,12 @@ export async function PUT(req, { params }) {
     }
     if (parsedEnd !== undefined && parsedEnd !== null && !isNaN(parsedEnd) && parsedEnd <= parsedStart) {
       return NextResponse.json({ success: false, message: 'End year must be greater than start year.' }, { status: 400 });
+    }
+
+    const resolvedStartDate = body.startDate !== undefined ? String(body.startDate || '').trim() : existing.startDate;
+    const resolvedEndDate = body.endDate !== undefined ? String(body.endDate || '').trim() : existing.endDate;
+    if (resolvedStartDate && resolvedEndDate && resolvedStartDate > resolvedEndDate) {
+      return NextResponse.json({ success: false, message: 'Session start date must be before end date.' }, { status: 400 });
     }
 
     const nextName = body.name !== undefined
@@ -56,8 +68,8 @@ export async function PUT(req, { params }) {
         year: parsedStart,
         startYear: parsedStart,
         ...(parsedEnd && !isNaN(parsedEnd) ? { endYear: parsedEnd } : {}),
-        ...(body.startDate !== undefined ? { startDate: body.startDate } : {}),
-        ...(body.endDate !== undefined ? { endDate: body.endDate } : {}),
+        ...(resolvedStartDate !== undefined ? { startDate: resolvedStartDate } : {}),
+        ...(resolvedEndDate !== undefined ? { endDate: resolvedEndDate } : {}),
         ...(body.isCurrent !== undefined ? { isCurrent: !!body.isCurrent } : {}),
         ...(body.status !== undefined ? { status: body.status } : {})
       },
@@ -79,6 +91,12 @@ export async function PUT(req, { params }) {
 
 export async function DELETE(req, { params }) {
   try {
+    const { error: authError } = await authenticateRequest(req, {
+      requireCanDelete: true,
+      allowedRoles: ['Super Admin', 'Admin']
+    });
+    if (authError) return authError;
+
     await connectDB();
     const { id } = await params;
     const count = await ProgramOffering.countDocuments({ sessionId: id });

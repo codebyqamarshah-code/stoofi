@@ -151,10 +151,15 @@ export function sortClassesAcademic(classList, options = {}) {
 export const AFFILIATION_ORGANIZATION_TYPES = [
   'Technical Board',
   'Board',
+  'Board of Intermediate & Secondary Education',
   'University',
   'Council',
+  'Medical Council',
+  'Pharmacy Council',
+  'Nursing Council',
   'Vocational Agency',
   'Institute',
+  'Autonomous Body',
 ];
 
 export const AFFILIATION_AUTHORIZATION_STATUSES = [

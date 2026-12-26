@@ -253,7 +253,8 @@ function buildMenuIndex(menuStructure, role = 'Super Admin') {
   // 2. Add common direct accessible pages not in main sidebar if not already present
   const commonPages = [
     { label: 'My Profile', route: '/dashboard/profile', category: 'Account', iconName: 'User', keywords: ['profile', 'my profile', 'account', 'user profile', 'avatar', 'password'] },
-    { label: 'Notices & Updates', route: '/dashboard/utilities/communicate/notice-board', category: 'Account', iconName: 'Bell', keywords: ['notifications', 'alerts', 'notices', 'bell', 'updates'] },
+    { label: 'Notifications', route: '/dashboard/notifications', category: 'Account', iconName: 'Bell', keywords: ['notifications', 'alerts', 'bell', 'inbox', 'updates'] },
+    { label: 'Notices & Updates', route: '/dashboard/utilities/communicate/notice-board', category: 'Account', iconName: 'Bell', keywords: ['notices', 'notice board', 'announcements'] },
   ];
 
   if (role === 'Super Admin') {

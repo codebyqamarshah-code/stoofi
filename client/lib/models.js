@@ -922,21 +922,19 @@ const affiliationSchema = new mongoose.Schema({
   code: { type: String, required: true, trim: true, uppercase: true, unique: true },
   type: { 
     type: String, 
-<<<<<<< HEAD
-    enum: ['Technical Board', 'Board', 'Board of Intermediate & Secondary Education', 'University', 'Council', 'Vocational Agency', 'Institute', 'Autonomous Body'], 
-=======
     enum: [
-      'University',
-      'Board of Intermediate & Secondary Education',
       'Technical Board',
+      'Board',
+      'Board of Intermediate & Secondary Education',
+      'University',
       'Council',
       'Medical Council',
       'Pharmacy Council',
       'Nursing Council',
       'Vocational Agency',
+      'Institute',
       'Autonomous Body'
     ], 
->>>>>>> 0b7483f (programs , homework flow)
     default: 'Technical Board' 
   },
   approvalReference: { type: String, default: '' },

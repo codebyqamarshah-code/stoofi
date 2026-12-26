@@ -33,10 +33,32 @@ export async function GET(req) {
       return NextResponse.json({ success: false, message: 'Invalid field' }, { status: 400 });
     }
 
+    const LABELS = {
+      username: 'Username',
+      email: 'Email address',
+      phone: 'Phone number',
+      cnic: 'CNIC / National ID'
+    };
+
+    const trimmedValue = value.trim();
+    const escapeRegex = (val) => val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
     const query = {};
-    query[field] = field === 'email' ? value.trim().toLowerCase() : value.trim();
-    const exists = await User.findOne(query);
-    return NextResponse.json({ success: true, available: !exists });
+    if (field === 'email') {
+      query.email = trimmedValue.toLowerCase();
+    } else if (field === 'username') {
+      query.username = { $regex: `^${escapeRegex(trimmedValue)}$`, $options: 'i' };
+    } else {
+      query[field] = trimmedValue;
+    }
+
+    const exists = await User.findOne(query).select('_id').lean();
+    return NextResponse.json({
+      success: true,
+      field,
+      available: !exists,
+      message: exists ? `${LABELS[field] || field} is already registered.` : ''
+    });
   } catch (err) {
     console.error('check-availability error', err);
     return NextResponse.json({ success: false, message: 'Server error' }, { status: 500 });

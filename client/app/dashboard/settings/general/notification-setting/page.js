@@ -436,12 +436,13 @@ export default function NotificationSettingPage() {
                         <div className="flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">
                           <Calendar className="w-3 h-3" />
                           <span>
-                            {notif.createdAt 
-                              ? new Date(notif.createdAt).toLocaleString([], { 
-                                  dateStyle: 'medium', 
-                                  timeStyle: 'short' 
-                                }) 
-                              : 'Just now'}
+                            {(() => {
+                              if (!notif.createdAt) return 'Just now';
+                              const d = new Date(notif.createdAt);
+                              return Number.isNaN(d.getTime())
+                                ? 'Just now'
+                                : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+                            })()}
                           </span>
                         </div>
                       </div>

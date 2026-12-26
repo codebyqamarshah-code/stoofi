@@ -2,24 +2,23 @@ import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import { ProgramOffering, Program, Affiliation, Campus, AcademicSession, Batch, StudentEnrollment } from '@/lib/models';
-<<<<<<< HEAD
 import { ACTIVE_AFFILIATION_STATUSES, PROGRAM_DURATION_OPTIONS, normalizeProgramDuration } from '@/lib/academicUtils';
 import { authenticateRequest } from '@/lib/authGuard';
 import { syncOfferingSessionToStudents } from '@/lib/liveSession.service';
-=======
 
-const sanitizeFeePlan = (rawPlan) => {
+const sanitizeFeePlan = (rawPlan, existingPlan = {}) => {
   const plan = rawPlan && typeof rawPlan === 'object' ? rawPlan : {};
+  const prev = existingPlan && typeof existingPlan === 'object' ? existingPlan : {};
   const toNonNeg = (val, fallback = 0) => {
     const n = Number(val);
     return Number.isFinite(n) && n >= 0 ? n : fallback;
   };
-  const admissionFee = toNonNeg(plan.admissionFee, 0);
-  const tuitionFeePerTerm = toNonNeg(plan.tuitionFeePerTerm, 0);
-  const registrationFee = toNonNeg(plan.registrationFee, 0);
-  const labPracticalFee = toNonNeg(plan.labPracticalFee, 0);
-  const examFee = toNonNeg(plan.examFee, 0);
-  const libraryFee = toNonNeg(plan.libraryFee, 0);
+  const admissionFee = toNonNeg(plan.admissionFee, toNonNeg(prev.admissionFee, 0));
+  const tuitionFeePerTerm = toNonNeg(plan.tuitionFeePerTerm, toNonNeg(prev.tuitionFeePerTerm, 0));
+  const registrationFee = toNonNeg(plan.registrationFee, toNonNeg(prev.registrationFee, 0));
+  const labPracticalFee = toNonNeg(plan.labPracticalFee, toNonNeg(prev.labPracticalFee, 0));
+  const examFee = toNonNeg(plan.examFee, toNonNeg(prev.examFee, 0));
+  const libraryFee = toNonNeg(plan.libraryFee, toNonNeg(prev.libraryFee, 0));
   const customFees = Array.isArray(plan.customFees)
     ? plan.customFees
         .filter((f) => f && String(f.name || '').trim())
@@ -27,8 +26,8 @@ const sanitizeFeePlan = (rawPlan) => {
           name: String(f.name).trim(),
           amount: toNonNeg(f.amount, 0)
         }))
-    : [];
-  const customTotal = customFees.reduce((sum, f) => sum + f.amount, 0);
+    : (Array.isArray(prev.customFees) ? prev.customFees : []);
+  const customTotal = customFees.reduce((sum, f) => sum + toNonNeg(f.amount, 0), 0);
   const totalEstimate =
     admissionFee + tuitionFeePerTerm + registrationFee + labPracticalFee + examFee + libraryFee + customTotal;
 
@@ -41,11 +40,10 @@ const sanitizeFeePlan = (rawPlan) => {
     libraryFee,
     customFees,
     totalEstimate,
-    installmentsAllowed: plan.installmentsAllowed !== false,
-    installmentsCount: Math.max(1, parseInt(plan.installmentsCount, 10) || 2)
+    installmentsAllowed: plan.installmentsAllowed !== undefined ? Boolean(plan.installmentsAllowed) : prev.installmentsAllowed !== false,
+    installmentsCount: Math.max(1, parseInt(plan.installmentsCount ?? prev.installmentsCount, 10) || 2)
   };
 };
->>>>>>> 0b7483f (programs , homework flow)
 
 export async function GET(req, { params }) {
   try {
@@ -89,7 +87,6 @@ export async function PUT(req, { params }) {
     if (!existing) return NextResponse.json({ success: false, message: 'Offering not found.' }, { status: 404 });
 
     const body = await req.json();
-<<<<<<< HEAD
     const updates = { ...body };
     const requestedDuration = body.duration !== undefined ? normalizeProgramDuration(body.duration) : '';
 
@@ -98,6 +95,10 @@ export async function PUT(req, { params }) {
         success: false,
         message: `Program duration must be one of: ${PROGRAM_DURATION_OPTIONS.join(', ')}.`
       }, { status: 400 });
+    }
+
+    if (body.feePlan) {
+      updates.feePlan = sanitizeFeePlan(body.feePlan, existing.feePlan);
     }
 
     if (updates.programId) {
@@ -176,51 +177,6 @@ export async function PUT(req, { params }) {
     if (!offering) return NextResponse.json({ success: false, message: 'Offering not found.' }, { status: 404 });
 
     await syncOfferingSessionToStudents(offering);
-
-=======
-    const existing = await ProgramOffering.findById(id);
-    if (!existing) return NextResponse.json({ success: false, message: 'Offering not found.' }, { status: 404 });
-
-    const updateData = { ...body };
-    if (body.feePlan) {
-      updateData.feePlan = sanitizeFeePlan(body.feePlan);
-    }
-
-    const [prog, aff, camp, sess] = await Promise.all([
-      body.programId ? Program.findById(body.programId) : Promise.resolve(null),
-      body.affiliationId ? Affiliation.findById(body.affiliationId) : Promise.resolve(null),
-      body.campusId ? Campus.findById(body.campusId) : Promise.resolve(null),
-      body.sessionId ? AcademicSession.findById(body.sessionId) : Promise.resolve(null)
-    ]);
-
-    if (prog) {
-      updateData.programName = prog.name;
-      updateData.programCode = prog.code;
-      updateData.categoryId = prog.category;
-      updateData.categoryName = prog.categoryName;
-      updateData.duration = prog.defaultDuration;
-      updateData.academicPattern = prog.academicPattern;
-      updateData.stageType = prog.stageType;
-      updateData.totalStages = prog.totalStages;
-    }
-    if (aff) {
-      updateData.affiliationName = aff.name;
-    }
-    if (camp) {
-      updateData.campusName = camp.name;
-    }
-    if (sess) {
-      updateData.sessionName = sess.name;
-      updateData.sessionYear = sess.year;
-    }
-
-    const nextProgName = updateData.programName || existing.programName;
-    const nextSessName = updateData.sessionName || existing.sessionName || updateData.sessionYear || existing.sessionYear;
-    const nextAffName = updateData.affiliationName || existing.affiliationName;
-    updateData.title = `${nextProgName} — ${nextSessName} (${nextAffName})`;
-
-    const offering = await ProgramOffering.findByIdAndUpdate(id, updateData, { new: true });
->>>>>>> 0b7483f (programs , homework flow)
     return NextResponse.json({ success: true, data: offering });
   } catch (error) {
     return NextResponse.json({ success: false, message: error.message }, { status: 400 });

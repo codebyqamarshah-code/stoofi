@@ -48,21 +48,38 @@ export async function POST(req) {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const escapeRegex = (val = '') => String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email: cleanEmail });
+    // Check if user already exists by email
+    const existingUser = await User.findOne({ email: cleanEmail }).select('_id').lean();
     if (existingUser) {
       return NextResponse.json(
-        { success: false, message: 'User already exists with this email' },
+        { success: false, message: 'User already exists with this email address.' },
         { status: 400 }
       );
     }
 
+    if (username && String(username).trim()) {
+      const existingUsername = await User.findOne({
+        username: { $regex: `^${escapeRegex(String(username).trim())}$`, $options: 'i' }
+      }).select('_id').lean();
+      if (existingUsername) {
+        return NextResponse.json(
+          { success: false, message: 'Username is already taken. Please choose another username.' },
+          { status: 400 }
+        );
+      }
+    }
+
     const finalRole = role || 'Student';
 
-    // Enforce single Super Admin
+    // Enforce single active Super Admin
     if (finalRole === 'Super Admin') {
-      const existingSuperAdmin = await User.findOne({ role: 'Super Admin' });
+      const existingSuperAdmin = await User.findOne({
+        role: 'Super Admin',
+        approvalStatus: { $ne: 'rejected' },
+        status: { $ne: 'Rejected' }
+      }).select('_id').lean();
       if (existingSuperAdmin) {
         return NextResponse.json(
           { success: false, message: 'Super Admin is already registered. Only one Super Admin account is allowed.' },
@@ -71,9 +88,13 @@ export async function POST(req) {
       }
     }
 
-    // Enforce single Admin
+    // Enforce single active Admin
     if (finalRole === 'Admin') {
-      const existingAdmin = await User.findOne({ role: 'Admin' });
+      const existingAdmin = await User.findOne({
+        role: 'Admin',
+        approvalStatus: { $ne: 'rejected' },
+        status: { $ne: 'Rejected' }
+      }).select('_id').lean();
       if (existingAdmin) {
         return NextResponse.json(
           { success: false, message: 'Admin is already registered. Only one Admin account is allowed.' },
@@ -232,17 +253,20 @@ export async function POST(req) {
     } else if (roleModel === 'Staff') {
       const staff = await Staff.create({
         user: user._id,
-        staffNo: employeeId || `ACC-${Date.now().toString().slice(-4)}`,
+        staffNo: employeeId || `ACC-${Date.now().toString().slice(-6)}`,
         firstName,
         lastName,
         email: cleanEmail,
         phone: phone || '',
         role: finalRole,
         department: finalRole === 'Accountant' ? 'Accounts & Finance' : 'Administration',
-        designation: finalRole === 'Accountant' ? 'Accountant' : 'Staff Member',
+        designation: finalRole === 'Accountant' ? 'Accountant' : finalRole === 'Admin' ? 'Administrator' : 'Staff Member',
         cnic: cnic || '',
         joiningDate: joiningDate || Date.now(),
-        status: accountStatus
+        photo: picture || '',
+        staffPhoto: picture || '',
+        status: accountStatus,
+        loginEnabled: accountStatus === 'Active'
       });
       referenceId = staff._id;
     }
@@ -250,21 +274,6 @@ export async function POST(req) {
     if (referenceId) {
       user.referenceId = referenceId;
       await user.save();
-    }
-
-    // Validate affiliation dates
-    if (affiliationStart && affiliationEnd && new Date(affiliationStart) > new Date(affiliationEnd)) {
-      return NextResponse.json(
-        { success: false, message: 'Affiliation start date must be before end date.' },
-        { status: 400 }
-      );
-    }
-    // Validate academic session length (max 2 years)
-    if (sessionEndYear - sessionStartYear > 2) {
-      return NextResponse.json(
-        { success: false, message: 'Academic session cannot be longer than 2 years.' },
-        { status: 400 }
-      );
     }
 
     if (accountStatus === 'Pending') {
