@@ -60,14 +60,42 @@ async function markSignupNotificationsRead(userDoc) {
   ).catch(() => null);
 }
 
-function resolveMemberPhoto(rawImg, typePrefix, docId) {
-  if (!rawImg || typeof rawImg !== 'string' || !rawImg.trim()) return null;
-  if (rawImg.startsWith('data:') || rawImg.startsWith('http') || rawImg.startsWith('/')) {
-    return rawImg;
+const hasStringExpr = (field) => ({
+  $cond: {
+    if: { $eq: [{ $type: field }, 'string'] },
+    then: { $gt: [{ $strLenBytes: field }, 0] },
+    else: false
   }
-  if (typePrefix && docId) return `/api/${typePrefix}/${docId}/photo`;
+});
+
+const safePhotoUrlExpr = (field) => ({
+  $cond: {
+    if: { $eq: [{ $type: field }, 'string'] },
+    then: {
+      $cond: {
+        if: {
+          $or: [
+            { $eq: [{ $substrCP: [field, 0, 8] }, 'https://'] },
+            { $eq: [{ $substrCP: [field, 0, 7] }, 'http://'] },
+            { $eq: [{ $substrCP: [field, 0, 1] }, '/'] }
+          ]
+        },
+        then: field,
+        else: null
+      }
+    },
+    else: null
+  }
+});
+
+function resolveMemberPhoto({ hasPhoto = false, photoUrl = null, typePrefix = null, docId = null }) {
+  if (photoUrl) return photoUrl;
+  if (hasPhoto && typePrefix && docId) return `/api/${typePrefix}/${docId}/photo`;
   return null;
 }
+
+const sortNewestFirst = (list = []) =>
+  [...list].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
 export async function GET(req) {
   try {
@@ -78,27 +106,105 @@ export async function GET(req) {
 
     await connectDB();
 
-    const [users, staffList, studentList, teacherList] = await Promise.all([
-      User.find({})
-        .select('-password -cnicFront -cnicBack -characterCertificate -experienceLetter -resetPasswordOtp -loginOtp')
-        .sort({ createdAt: -1 })
-        .lean(),
-      Staff.find({})
-        .select('user firstName lastName name email role department designation staffNo phone mobile photo staffPhoto status loginEnabled createdAt')
-        .sort({ createdAt: -1 })
-        .limit(500)
-        .lean(),
-      Student.find({})
-        .select('user firstName lastName name fullName studentName email admissionNo rollNo className section phone photo studentPhoto status loginEnabled createdAt')
-        .sort({ createdAt: -1 })
-        .limit(500)
-        .lean(),
-      Teacher.find({})
-        .select('user firstName lastName email phone avatar photo designation department status loginEnabled createdAt')
-        .sort({ createdAt: -1 })
-        .limit(500)
-        .lean()
+    // Project lightweight metadata + photo existence booleans before sorting so MongoDB never
+    // sorts multi-megabyte base64 photos in memory and Vercel responses stay compact.
+    const [rawUsers, rawStaffList, rawStudentList, rawTeacherList] = await Promise.all([
+      User.aggregate([
+        {
+          $project: {
+            fullName: 1,
+            username: 1,
+            email: 1,
+            phone: 1,
+            role: 1,
+            signupRoleRequested: 1,
+            department: 1,
+            designation: 1,
+            referenceId: 1,
+            status: 1,
+            approvalStatus: 1,
+            loginEnabled: 1,
+            rejectionReason: 1,
+            createdAt: 1,
+            lastLogin: 1,
+            hasAvatar: hasStringExpr('$avatar'),
+            avatarUrl: safePhotoUrlExpr('$avatar')
+          }
+        }
+      ]),
+      Staff.aggregate([
+        {
+          $project: {
+            user: 1,
+            firstName: 1,
+            lastName: 1,
+            name: 1,
+            email: 1,
+            role: 1,
+            department: 1,
+            designation: 1,
+            staffNo: 1,
+            phone: 1,
+            mobile: 1,
+            status: 1,
+            loginEnabled: 1,
+            createdAt: 1,
+            hasStaffPhoto: hasStringExpr('$staffPhoto'),
+            hasPlainPhoto: hasStringExpr('$photo'),
+            staffPhotoUrl: safePhotoUrlExpr('$staffPhoto'),
+            plainPhotoUrl: safePhotoUrlExpr('$photo')
+          }
+        }
+      ]),
+      Student.aggregate([
+        {
+          $project: {
+            user: 1,
+            firstName: 1,
+            lastName: 1,
+            name: 1,
+            fullName: 1,
+            studentName: 1,
+            email: 1,
+            admissionNo: 1,
+            rollNo: 1,
+            className: 1,
+            section: 1,
+            phone: 1,
+            status: 1,
+            loginEnabled: 1,
+            createdAt: 1,
+            hasStudentPhoto: hasStringExpr('$studentPhoto'),
+            hasPlainPhoto: hasStringExpr('$photo'),
+            studentPhotoUrl: safePhotoUrlExpr('$studentPhoto'),
+            plainPhotoUrl: safePhotoUrlExpr('$photo')
+          }
+        }
+      ]),
+      Teacher.aggregate([
+        {
+          $project: {
+            user: 1,
+            firstName: 1,
+            lastName: 1,
+            email: 1,
+            phone: 1,
+            designation: 1,
+            department: 1,
+            status: 1,
+            loginEnabled: 1,
+            createdAt: 1,
+            avatarUrl: safePhotoUrlExpr('$avatar'),
+            plainPhotoUrl: safePhotoUrlExpr('$photo')
+          }
+        }
+      ])
     ]);
+
+    const users = sortNewestFirst(rawUsers);
+    const staffList = sortNewestFirst(rawStaffList).slice(0, 500);
+    const studentList = sortNewestFirst(rawStudentList).slice(0, 500);
+    const teacherList = sortNewestFirst(rawTeacherList).slice(0, 500);
 
     const staffByUserId = new Map();
     const staffByEmail = new Map();
@@ -164,21 +270,25 @@ export async function GET(req) {
         u.username ||
         'User Account';
 
-      const rawPhoto =
-        u.avatar ||
-        staffDoc?.staffPhoto ||
-        staffDoc?.photo ||
-        studentDoc?.studentPhoto ||
-        studentDoc?.photo ||
-        teacherDoc?.avatar ||
-        teacherDoc?.photo ||
-        '';
+      const photoUrl =
+        u.avatarUrl ||
+        staffDoc?.staffPhotoUrl ||
+        staffDoc?.plainPhotoUrl ||
+        studentDoc?.studentPhotoUrl ||
+        studentDoc?.plainPhotoUrl ||
+        teacherDoc?.avatarUrl ||
+        teacherDoc?.plainPhotoUrl ||
+        null;
 
-      const photo = resolveMemberPhoto(
-        rawPhoto,
-        studentDoc ? 'student' : staffDoc ? 'staff' : null,
-        studentDoc?._id || staffDoc?._id
-      );
+      const hasStudentPhoto = Boolean(studentDoc && (studentDoc.hasStudentPhoto || studentDoc.hasPlainPhoto));
+      const hasStaffPhoto = Boolean(staffDoc && (staffDoc.hasStaffPhoto || staffDoc.hasPlainPhoto || u.hasAvatar));
+
+      const photo = resolveMemberPhoto({
+        photoUrl,
+        hasPhoto: hasStudentPhoto || hasStaffPhoto,
+        typePrefix: hasStudentPhoto ? 'student' : hasStaffPhoto ? 'staff' : null,
+        docId: hasStudentPhoto ? studentDoc._id : hasStaffPhoto ? staffDoc._id : null
+      });
 
       combined.push({
         _id: uid,
@@ -224,7 +334,12 @@ export async function GET(req) {
         role: s.role || 'Staff',
         department: s.department || s.designation || 'Staff',
         secondaryId: s.staffNo || '',
-        photo: resolveMemberPhoto(s.staffPhoto || s.photo, 'staff', sid),
+        photo: resolveMemberPhoto({
+          photoUrl: s.staffPhotoUrl || s.plainPhotoUrl || null,
+          hasPhoto: Boolean(s.hasStaffPhoto || s.hasPlainPhoto),
+          typePrefix: 'staff',
+          docId: sid
+        }),
         status: s.status || (loginEnabled ? 'Active' : 'Inactive'),
         approvalStatus: s.status === 'Pending' ? 'pending' : s.status === 'Rejected' ? 'rejected' : 'approved',
         loginEnabled,
@@ -251,7 +366,12 @@ export async function GET(req) {
         role: 'Student',
         department: `${st.className || 'Class'}${st.section ? ` (${st.section})` : ''}`,
         secondaryId: st.admissionNo || st.rollNo || '',
-        photo: resolveMemberPhoto(st.studentPhoto || st.photo, 'student', stId),
+        photo: resolveMemberPhoto({
+          photoUrl: st.studentPhotoUrl || st.plainPhotoUrl || null,
+          hasPhoto: Boolean(st.hasStudentPhoto || st.hasPlainPhoto),
+          typePrefix: 'student',
+          docId: stId
+        }),
         status: st.status || (loginEnabled ? 'Active' : 'Inactive'),
         approvalStatus: st.status === 'Pending' ? 'pending' : st.status === 'Rejected' ? 'rejected' : 'approved',
         loginEnabled,
@@ -285,6 +405,7 @@ export async function GET(req) {
       counts
     });
   } catch (error) {
+    console.error('API /role/login-permission GET error:', error);
     return NextResponse.json(
       { success: false, message: error.message || 'Failed to load login permissions' },
       { status: 500 }

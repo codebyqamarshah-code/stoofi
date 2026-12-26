@@ -31,9 +31,9 @@ export async function GET(req) {
 
     const notifications = caller
       ? await Notification.find(buildNotificationFilter(caller.role, caller._id))
-          .lean()
           .sort({ createdAt: -1 })
           .limit(20)
+          .lean()
       : [];
 
     const pendingApprovalsCount =
@@ -55,8 +55,9 @@ export async function GET(req) {
     return NextResponse.json({
       success: true,
       data: {
-        activeStudents: 1,
-        activeTeachers: 1,
+        activeStudents: 0,
+        activeTeachers: 0,
+        pendingApprovalsCount: 0,
         notifications: []
       }
     });

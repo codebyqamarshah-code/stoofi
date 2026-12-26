@@ -343,6 +343,28 @@ export default function DashboardUI({ user }) {
       } catch (_) {}
     }
     fetchDashboardStats();
+    const interval = setInterval(fetchDashboardStats, 15000);
+    const onRefresh = () => fetchDashboardStats();
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) fetchDashboardStats();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('stoofi_attendance_updated', onRefresh);
+      window.addEventListener('focus', onRefresh);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('stoofi_attendance_updated', onRefresh);
+        window.removeEventListener('focus', onRefresh);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
   }, []);
 
   // 4. QUICK ACTION SUBMISSION HANDLERS
@@ -1032,6 +1054,11 @@ export default function DashboardUI({ user }) {
                   <span className="h-2 w-2 rounded-full bg-[#18181b]" />
                   STAFF: <span className="font-extrabold text-zinc-950 dark:text-zinc-900">{(dashboardData?.stats?.attendance?.staffPresent ?? 0)} / {(dashboardData?.stats?.attendance?.staffTotal ?? 0)}</span>
                 </div>
+                {(dashboardData?.stats?.attendance?.studentsMarked ?? 0) > 0 && (
+                  <div className="text-[11px] text-zinc-500 font-semibold">
+                    Marked: {dashboardData.stats.attendance.studentsMarked} · A: {dashboardData.stats.attendance.studentsAbsent ?? 0} · L: {dashboardData.stats.attendance.studentsLate ?? 0}
+                  </div>
+                )}
               </div>
             </div>
             <div className="h-14 w-14 rounded-full border-4 border-zinc-300 dark:border-zinc-200 flex items-center justify-center">

@@ -102,21 +102,11 @@ export const useAuth = create(
         }
       },
 
-      login: async (email, password, remember = true, roleLabel = null, otp = null) => {
+      login: async (email, password, remember = true, roleLabel = null, otp = null, loginMode = null) => {
         set({ isLoading: true, error: null });
-        const cleanEmail = email?.trim().toLowerCase() || 'super@gmail.com';
-        const superEmails = ['super@gmail.com', 'jafferi2008@gmail.com', 'blankslate022@gmail.com', 'pakroyalcollege@gmail.com'];
-        
-        let role = roleLabel;
-        if (!role) {
-          if (superEmails.includes(cleanEmail)) {
-            role = 'Super Admin';
-          } else if (cleanEmail === 'admin@gmail.com' || cleanEmail === 'admin@gamil.com') {
-            role = 'Admin';
-          } else {
-            role = cleanEmail.split('@')[0].toUpperCase();
-          }
-        }
+        const rawInput = String(email || '').trim();
+        const isStudentMode = loginMode === 'student';
+        const cleanIdentifier = isStudentMode ? rawInput : (rawInput.toLowerCase() || 'super@gmail.com');
 
         try {
           let deviceId = null;
@@ -135,7 +125,15 @@ export const useAuth = create(
             } catch (_) {}
           }
 
-          const res = await api.post('/auth/login', { email: cleanEmail, password, otp, deviceId, deviceName });
+          const res = await api.post('/auth/login', {
+            email: isStudentMode ? undefined : cleanIdentifier,
+            identifier: cleanIdentifier,
+            password,
+            loginMode: loginMode || undefined,
+            otp,
+            deviceId,
+            deviceName
+          });
           if (res && res.success) {
             if (res.requireOtp) {
               set({ isLoading: false, error: null });
@@ -143,7 +141,7 @@ export const useAuth = create(
             }
             const finalUser = sanitizeUserForStorage(res.data || {});
             const finalToken = res.token;
-            const userEmail = (finalUser.email || cleanEmail || '').toLowerCase();
+            const userEmail = (finalUser.email || '').toLowerCase();
             finalUser.canDelete = userEmail !== 'pakroyalcollege@gmail.com' && finalUser.canDelete !== false;
 
             set({
@@ -171,6 +169,8 @@ export const useAuth = create(
                 name: finalUser.fullName || finalUser.name || finalUser.username,
                 fullName: finalUser.fullName || finalUser.name || finalUser.username,
                 email: finalUser.email,
+                admissionNo: finalUser.admissionNo || '',
+                rollNo: finalUser.rollNo || '',
                 role: finalUser.role,
                 canDelete: finalUser.canDelete,
                 avatar: finalUser.avatar || finalUser.picture
@@ -184,6 +184,25 @@ export const useAuth = create(
             respData?.isMaintenance ||
             respData?.errorType === 'DATABASE_MAINTENANCE' ||
             error?.response?.status === 503;
+
+          if (respData?.requirePasswordSetup) {
+            set({ isLoading: false, error: null, isMaintenanceMode: false });
+            return {
+              success: false,
+              requirePasswordSetup: true,
+              identifier: respData.identifier || cleanIdentifier,
+              studentName: respData.studentName || '',
+              admissionNo: respData.admissionNo || '',
+              rollNo: respData.rollNo || '',
+              message: respData.message || 'Please create your password to activate your account.'
+            };
+          }
+
+          if (respData?.requireStudentMode) {
+            const msg = respData.message || 'Students must log in using the Student tab with their Admission Number or Roll Number.';
+            set({ isLoading: false, error: msg, isMaintenanceMode: false });
+            return { success: false, requireStudentMode: true, error: msg, message: msg };
+          }
 
           // ── ACCESS DENIED (account blocked by admin) ──
           const isAccessDenied =
@@ -258,6 +277,7 @@ export const useAuth = create(
             sessionStorage.removeItem('auth-storage');
             localStorage.removeItem('token');
             localStorage.removeItem('auth-storage');
+            localStorage.removeItem('recent_user');
           } catch (_) {}
         }
         try { await api.get('/auth/logout'); } catch(e){}
@@ -331,14 +351,37 @@ export const useAuth = create(
             return true;
           }
         } catch (error) {
-          // Only invalidate if backend explicitly rejected the token with 401 and no fallback user exists
-          if (!resolvedUser && error?.response?.status === 401) {
+          const status = error?.response?.status;
+          const isRevoked =
+            status === 401 ||
+            status === 403 ||
+            status === 404 ||
+            error?.response?.data?.isDeleted === true ||
+            error?.response?.data?.isAccessDenied === true;
+
+          if (isRevoked) {
+            try { Cookies.remove('token', { path: '/' }); } catch (_) {}
+            if (typeof document !== 'undefined') {
+              try {
+                document.cookie = 'token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
+              } catch (_) {}
+            }
+            if (typeof window !== 'undefined') {
+              try {
+                sessionStorage.removeItem('token');
+                sessionStorage.removeItem('auth-storage');
+                localStorage.removeItem('token');
+                localStorage.removeItem('auth-storage');
+                localStorage.removeItem('recent_user');
+              } catch (_) {}
+            }
             set({ user: null, token: null, isAuthenticated: false, isLoading: false });
             return false;
-          } else {
-            set({ isAuthenticated: true, user: resolvedUser, token, isLoading: false });
-            return true;
           }
+
+          // Only keep cached user on transient network/5xx maintenance errors
+          set({ isAuthenticated: Boolean(resolvedUser), user: resolvedUser, token, isLoading: false });
+          return Boolean(resolvedUser);
         }
         return true;
       },

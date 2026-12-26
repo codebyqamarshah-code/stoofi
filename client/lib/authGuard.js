@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { User } from '@/lib/models';
+import { User, Student, Staff } from '@/lib/models';
 import { verifyToken } from '@/lib/jwt-secret';
 import { evaluateUserAccess } from '@/lib/authHelpers';
 
@@ -63,7 +63,32 @@ export async function authenticateRequest(req, options = {}) {
       };
     }
 
-    const accessCheck = evaluateUserAccess(user);
+    let linkedRecord = null;
+    if (user.role === 'Student') {
+      const stuOr = [{ user: user._id }];
+      if (user.referenceId) stuOr.push({ _id: user.referenceId });
+      if (user.admissionNo) stuOr.push({ admissionNo: user.admissionNo });
+
+      linkedRecord = await Student.findOne({ $or: stuOr }).select('_id status loginEnabled').lean();
+      if (!linkedRecord) {
+        return {
+          user: null,
+          error: NextResponse.json(
+            {
+              success: false,
+              isDeleted: true,
+              isAccessDenied: true,
+              message: 'Your student account has been deleted by the administrator.'
+            },
+            { status: 401 }
+          )
+        };
+      }
+    } else if (['Teacher', 'Staff', 'Admin'].includes(user.role) && user.email) {
+      linkedRecord = await Staff.findOne({ email: user.email.toLowerCase() }).select('_id status loginEnabled').lean();
+    }
+
+    const accessCheck = evaluateUserAccess(user, linkedRecord);
     if (!accessCheck.allowed) {
       return {
         user: null,

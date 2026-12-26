@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import api from '@/services/api';
 import { getPhotoUrl } from '@/lib/utils';
+import { getKarachiDateString } from '@/lib/attendanceUtils';
 
 const STATUS_CONFIG = {
   Present: { color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200', accent: 'accent-emerald-600' },
@@ -21,7 +22,7 @@ const STATUS_CONFIG = {
 
 export default function StaffAttendancePage() {
   const [formData, setFormData] = useState({
-    attendanceDate: new Date().toISOString().split('T')[0]
+    attendanceDate: getKarachiDateString()
   });
   const [staffs, setStaffs] = useState([]);
   const [isSearched, setIsSearched] = useState(false);
@@ -118,10 +119,13 @@ export default function StaffAttendancePage() {
         date: formData.attendanceDate,
         attendanceData: staffs
       });
-      if (res?.data?.success !== false) {
+      if (res?.success !== false && res?.data?.success !== false) {
         showSuccess('Staff attendance saved successfully!');
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('stoofi_attendance_updated', { detail: { date: formData.attendanceDate } }));
+        }
       } else {
-        showError(res?.data?.message || 'Failed to save attendance.');
+        showError(res?.message || res?.data?.message || 'Failed to save attendance.');
       }
     } catch (err) {
       console.error('Save attendance error:', err);

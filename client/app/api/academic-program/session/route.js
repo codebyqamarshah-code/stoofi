@@ -44,6 +44,10 @@ export async function POST(req) {
       return NextResponse.json({ success: false, message: 'End year must be greater than start year.' }, { status: 400 });
     }
 
+    if (startDate && endDate && String(startDate).trim() > String(endDate).trim()) {
+      return NextResponse.json({ success: false, message: 'Session start date must be before end date.' }, { status: 400 });
+    }
+
     const effectiveEnd = !isNaN(parsedEnd) ? parsedEnd : parsedStart + 2;
     const resolvedStartDate = startDate ? String(startDate).trim() : `${parsedStart}-08-01`;
     const resolvedEndDate = endDate ? String(endDate).trim() : `${effectiveEnd}-06-30`;

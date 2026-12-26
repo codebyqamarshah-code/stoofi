@@ -31,7 +31,7 @@ export default function Page() {
               : record.status === 'Holiday'
               ? <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">Holiday</span>
               : <span className="text-zinc-500 font-semibold">{record.status || '-'}</span>,
-            Remarks: record.name || record.note || record.remarks || '-'
+            Remarks: record.note || record.remarks || '-'
           }));
           setData(mapped);
         } else {

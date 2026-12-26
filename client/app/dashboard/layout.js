@@ -214,18 +214,20 @@ export default function DashboardLayout({ children }) {
             let readIds = [];
             if (typeof window !== 'undefined') {
               try {
-                deletedIds = JSON.parse(localStorage.getItem('deleted_notifs') || '[]');
-                readIds = JSON.parse(localStorage.getItem('read_notifs') || '[]');
-              } catch(e){}
+                const rawDeleted = JSON.parse(localStorage.getItem('deleted_notifs') || '[]');
+                const rawRead = JSON.parse(localStorage.getItem('read_notifs') || '[]');
+                deletedIds = Array.isArray(rawDeleted) ? rawDeleted : [];
+                readIds = Array.isArray(rawRead) ? rawRead : [];
+              } catch (_) {}
             }
 
             // Filter out deleted ones
-            const visibleNotifs = apiNotifs.filter(n => !deletedIds.includes(n._id));
+            const visibleNotifs = apiNotifs.filter(n => !n?._id || !deletedIds.includes(n._id));
             
             // Apply read state
             const processedNotifs = visibleNotifs.map(n => ({
               ...n,
-              isRead: n.isRead || n.read || readIds.includes(n._id)
+              isRead: Boolean(n?.isRead || n?.read || (n?._id && readIds.includes(n._id)))
             }));
             
             setLiveNotifications(processedNotifs);
@@ -441,10 +443,38 @@ export default function DashboardLayout({ children }) {
     Promise.resolve(checkAuth()).finally(() => {
       if (active) setAuthChecked(true);
     });
+
+    // Continuously verify session so deleted/disabled accounts are kicked out immediately
+    const verifySession = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      checkAuth();
+    };
+    const interval = setInterval(verifySession, 20000);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', verifySession);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', verifySession);
+    }
+
     return () => {
       active = false;
+      clearInterval(interval);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', verifySession);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', verifySession);
+      }
     };
   }, []);
+
+  // Re-verify account validity whenever navigating between dashboard pages
+  useEffect(() => {
+    if (mounted && authChecked) {
+      checkAuth();
+    }
+  }, [pathname]);
 
   useEffect(() => {
     if (user?.role) {
@@ -1002,6 +1032,11 @@ export default function DashboardLayout({ children }) {
               {(() => {
                 const unreadNotifs = liveNotifications.filter(n => !n.isRead && !n.read);
                 const unreadCount = unreadNotifs.length;
+                const isSuperAdmin = user?.role === 'Super Admin';
+                const isAdminOrSuper = isSuperAdmin || user?.role === 'Admin';
+                const defaultNotifRoute = isAdminOrSuper
+                  ? '/dashboard/settings/general/notification-setting'
+                  : '/dashboard/notifications';
 
                 return (
                   <>
@@ -1012,11 +1047,12 @@ export default function DashboardLayout({ children }) {
                           const currentIds = liveNotifications.map(n => n._id).filter(Boolean);
                           if (typeof window !== 'undefined') {
                             try {
-                              const readIds = JSON.parse(localStorage.getItem('read_notifs') || '[]');
+                              const rawRead = JSON.parse(localStorage.getItem('read_notifs') || '[]');
+                              const readIds = Array.isArray(rawRead) ? rawRead : [];
                               const newReadIds = [...new Set([...readIds, ...currentIds])];
                               localStorage.setItem('read_notifs', JSON.stringify(newReadIds));
                               window.dispatchEvent(new CustomEvent('stoofi_notifications_updated'));
-                            } catch(e){}
+                            } catch (_) {}
                           }
                           setLiveNotifications(prev => prev.map(n => ({ ...n, isRead: true, read: true })));
                           setHasUnreadNotif(false);
@@ -1041,11 +1077,12 @@ export default function DashboardLayout({ children }) {
                               const currentIds = liveNotifications.map(n => n._id).filter(Boolean);
                               if (typeof window !== 'undefined') {
                                 try {
-                                  const readIds = JSON.parse(localStorage.getItem('read_notifs') || '[]');
+                                  const rawRead = JSON.parse(localStorage.getItem('read_notifs') || '[]');
+                                  const readIds = Array.isArray(rawRead) ? rawRead : [];
                                   const newReadIds = [...new Set([...readIds, ...currentIds])];
                                   localStorage.setItem('read_notifs', JSON.stringify(newReadIds));
                                   window.dispatchEvent(new CustomEvent('stoofi_notifications_updated'));
-                                } catch(e){}
+                                } catch (_) {}
                               }
                               setLiveNotifications(prev => prev.map(n => ({ ...n, isRead: true, read: true })));
                               setHasUnreadNotif(false);
@@ -1056,21 +1093,21 @@ export default function DashboardLayout({ children }) {
                           </span>
                         </div>
                         <div className="max-h-72 overflow-y-auto custom-scrollbar p-2 space-y-1.5">
-                          {liveNotifications.length > 0 ? liveNotifications.map(notif => (
+                          {liveNotifications.length > 0 ? liveNotifications.map((notif, idx) => (
                             <div 
-                              key={notif._id || notif.id || Math.random()} 
+                              key={notif._id || notif.id || `live-notif-${idx}`} 
                               onClick={() => {
                                 setIsNotifOpen(false);
                                 const rawRoute =
                                   notif.link ||
                                   (notif.type === 'Registration'
                                     ? '/dashboard/roles/login-permission?tab=pending'
-                                    : '/dashboard/notifications');
-                                const requiresSuperAdmin = rawRoute.startsWith('/dashboard/roles/login-permission') && user?.role !== 'Super Admin';
+                                    : defaultNotifRoute);
+                                const requiresSuperAdmin = rawRoute.startsWith('/dashboard/roles/login-permission') && !isSuperAdmin;
                                 const targetRoute =
                                   !requiresSuperAdmin && isRouteAllowed(user?.role, rawRoute, feesMatrix)
                                     ? rawRoute
-                                    : '/dashboard/notifications';
+                                    : defaultNotifRoute;
                                 router.push(targetRoute);
                               }}
                               className={`p-2.5 rounded-lg border cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-200/60 transition-colors ${notif.isRead || notif.read ? 'bg-zinc-50 dark:bg-zinc-100 border-zinc-200' : 'bg-white dark:bg-white border-zinc-300 shadow-xs'}`}
@@ -1078,17 +1115,22 @@ export default function DashboardLayout({ children }) {
                               <div className="flex items-center justify-between gap-1">
                                 <span className={`text-xs text-zinc-900 ${notif.isRead || notif.read ? 'font-semibold' : 'font-bold'}`}>{notif.title || 'System Notification'}</span>
                                 <div className="flex items-center gap-2">
-                                  <span className="text-[9px] text-zinc-500 font-medium">{notif.createdAt ? new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now'}</span>
+                                  <span className="text-[9px] text-zinc-500 font-medium">
+                                    {notif.createdAt && !Number.isNaN(new Date(notif.createdAt).getTime())
+                                      ? new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                                      : 'Just now'}
+                                  </span>
                                   <button 
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       if (notif._id && typeof window !== 'undefined') {
                                         try {
-                                          const delIds = JSON.parse(localStorage.getItem('deleted_notifs') || '[]');
+                                          const rawDel = JSON.parse(localStorage.getItem('deleted_notifs') || '[]');
+                                          const delIds = Array.isArray(rawDel) ? rawDel : [];
                                           delIds.push(notif._id);
                                           localStorage.setItem('deleted_notifs', JSON.stringify([...new Set(delIds)]));
                                           window.dispatchEvent(new CustomEvent('stoofi_notifications_updated'));
-                                        } catch(err){}
+                                        } catch (_) {}
                                       }
                                       setLiveNotifications(prev => prev.filter(n => n._id !== notif._id));
                                     }}
@@ -1108,16 +1150,16 @@ export default function DashboardLayout({ children }) {
                           )}
                         </div>
 
-                        {/* Footer - Navigate to Notifications Inbox */}
+                        {/* Footer - Navigate to role-appropriate Notifications page */}
                         <div className="p-2.5 border-t border-zinc-200 dark:border-zinc-200 bg-zinc-50 dark:bg-zinc-100 text-center">
                           <button
                             onClick={() => {
                               setIsNotifOpen(false);
-                              router.push('/dashboard/notifications');
+                              router.push(defaultNotifRoute);
                             }}
                             className="text-xs font-bold text-[#084A86] hover:underline flex items-center justify-center gap-1 w-full py-1 cursor-pointer"
                           >
-                            <span>View All Notifications</span>
+                            <span>{isAdminOrSuper ? 'Manage All in General Settings' : 'View All Notifications'}</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
                         </div>

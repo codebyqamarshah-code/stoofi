@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Student, Attendance } from '@/lib/models';
+import { escapeRegex, getKarachiDateString, getKarachiMonthRange, normalizeAttendanceStatus } from '@/lib/attendanceUtils';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export async function GET(req) {
   try {
@@ -13,45 +17,47 @@ export async function GET(req) {
     // Build Student Filter
     const studentQuery = {};
     if (className && className !== 'All Classes' && className !== 'All') {
-      const cleanClass = className.replace(/^Class\s*/i, '').trim();
+      const cleanClass = escapeRegex(className.replace(/^Class\s*/i, '').trim());
       studentQuery.className = { $regex: new RegExp(`^(Class\\s*)?${cleanClass}$`, 'i') };
     }
 
-    const students = await Student.find(studentQuery).select('-studentPhoto -photo').sort({ rollNumber: 1, admissionNo: 1 }).lean();
+    const students = await Student.find(studentQuery).select('-studentPhoto -photo').sort({ rollNo: 1, admissionNo: 1 }).lean();
 
     // Date range if month specified, otherwise all-time / academic year
     let attendanceDateFilter = {};
     if (month && /^\d{4}-\d{2}$/.test(month)) {
       const [y, m] = month.split('-').map(Number);
-      const start = new Date(y, m - 1, 1, 0, 0, 0, 0);
-      const end = new Date(y, m, 0, 23, 59, 59, 999);
+      const { start, end } = getKarachiMonthRange(y, m);
       attendanceDateFilter.date = { $gte: start, $lte: end };
     }
 
     const allAttendance = await Attendance.find({
       userType: 'Student',
       ...attendanceDateFilter
-    }).lean();
+    }).sort({ updatedAt: -1 }).lean();
 
-    // Group attendance by student ID or Name
+    // Deduplicate per student + day (newest record wins) so reports never double-count
+    const seenStudentDay = new Set();
     const attMap = new Map();
     allAttendance.forEach(a => {
       const keyId = a.recordId ? String(a.recordId) : null;
       const keyName = a.name ? a.name.trim().toLowerCase() : null;
+      const dayKey = getKarachiDateString(a.date);
+      const dedupeKey = `${keyId || keyName || String(a._id)}::${dayKey}`;
+      if (seenStudentDay.has(dedupeKey)) return;
+      seenStudentDay.add(dedupeKey);
 
       const keysToUpdate = [keyId, keyName].filter(Boolean);
+      const st = normalizeAttendanceStatus(a.status);
       keysToUpdate.forEach(k => {
         if (!attMap.has(k)) {
           attMap.set(k, { present: 0, absent: 0, late: 0, halfDay: 0, total: 0 });
         }
         const stats = attMap.get(k);
-        stats.total += 1;
-        const st = (a.status || 'Present').toLowerCase();
-        if (st.includes('present')) stats.present += 1;
-        else if (st.includes('absent')) stats.absent += 1;
-        else if (st.includes('late')) stats.late += 1;
-        else if (st.includes('half')) stats.halfDay += 1;
-        else stats.present += 1;
+        if (st === 'Present') { stats.present += 1; stats.total += 1; }
+        else if (st === 'Absent') { stats.absent += 1; stats.total += 1; }
+        else if (st === 'Late') { stats.late += 1; stats.total += 1; }
+        else if (st === 'Half Day') { stats.halfDay += 1; stats.total += 1; }
       });
     });
 

@@ -8,12 +8,12 @@ export const dynamic = 'force-dynamic';
 
 async function handleEvaluate(req, { params }) {
   try {
-    await connectDB();
     const { error } = await authenticateRequest(req, {
       allowedRoles: ['Super Admin', 'Admin', 'Teacher']
     });
     if (error) return error;
 
+    await connectDB();
     const { id } = await params;
     if (!mongoose.isValidObjectId(id)) {
       return NextResponse.json({ success: false, message: 'Homework not found' }, { status: 404 });

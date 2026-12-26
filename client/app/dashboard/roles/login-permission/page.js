@@ -59,6 +59,7 @@ export default function LoginPermissionPage() {
   const [counts, setCounts] = useState({ total: 0, pending: 0, active: 0, inactive: 0, rejected: 0 });
   const [loading, setLoading] = useState(true);
   const [accessError, setAccessError] = useState('');
+  const [accessErrorStatus, setAccessErrorStatus] = useState(null);
   const [activeTab, setActiveTab] = useState('all');
   const [roleFilter, setRoleFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -79,6 +80,7 @@ export default function LoginPermissionPage() {
   const fetchMembers = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     setAccessError('');
+    setAccessErrorStatus(null);
     try {
       const res = await api.get('/role/login-permission');
       const list = Array.isArray(res?.data) ? res.data : [];
@@ -94,10 +96,12 @@ export default function LoginPermissionPage() {
       );
       return list;
     } catch (err) {
+      const status = err?.response?.status ?? 0;
       const msg =
         err?.response?.data?.message ||
         err?.message ||
         'Failed to load login permissions.';
+      setAccessErrorStatus(status);
       setAccessError(msg);
       return [];
     } finally {
@@ -321,26 +325,44 @@ export default function LoginPermissionPage() {
   };
 
   if (!loading && accessError && members.length === 0) {
+    const isAuthError = accessErrorStatus === 401 || accessErrorStatus === 403;
     return (
       <div className="max-w-2xl mx-auto mt-10 bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-900/50 rounded-2xl p-8 text-center shadow-sm">
         <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center mx-auto mb-4">
           <ShieldAlert className="h-7 w-7" />
         </div>
         <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-          Super Admin Access Required
+          {isAuthError ? 'Super Admin Access Required' : 'Unable to Load Login Permissions'}
         </h2>
         <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-2">
-          {accessError || 'Only the Super Admin can review signup approvals and manage portal login permissions.'}
+          {accessError ||
+            (isAuthError
+              ? 'Only the Super Admin can review signup approvals and manage portal login permissions.'
+              : 'A server or connection error occurred while loading login permissions.')}
         </p>
-        <p className="text-xs text-zinc-400 mt-1">
-          Current role: {currentUser?.role || 'Unknown'}
-        </p>
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-2 mt-6 px-4 py-2 rounded-xl bg-[#084A86] text-white text-xs font-semibold hover:bg-[#063a6b] transition-colors"
-        >
-          Return to Dashboard
-        </Link>
+        {isAuthError && (
+          <p className="text-xs text-zinc-400 mt-1">
+            Current role: {currentUser?.role || 'Unknown'}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-3 mt-6">
+          {!isAuthError && (
+            <button
+              type="button"
+              onClick={() => fetchMembers()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 text-xs font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Try Again
+            </button>
+          )}
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#084A86] text-white text-xs font-semibold hover:bg-[#063a6b] transition-colors"
+          >
+            Return to Dashboard
+          </Link>
+        </div>
       </div>
     );
   }

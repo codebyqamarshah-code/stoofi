@@ -38,10 +38,16 @@ export async function GET(req) {
     // Detailed student ledger & open-invoices drawer mode
     if (ledgerMode && (targetStudentId || targetAdm)) {
       if (auth.isSelfStudentOnly) {
-        const own = await Student.findById(auth.user.referenceId).select('_id admissionNo').lean().catch(() => null);
+        const ownOr = [];
+        if (auth.user.referenceId) ownOr.push({ _id: auth.user.referenceId });
+        if (auth.user._id) ownOr.push({ user: auth.user._id });
+        if (auth.user.admissionNo) ownOr.push({ admissionNo: auth.user.admissionNo });
+        const own = ownOr.length > 0
+          ? await Student.findOne({ $or: ownOr }).select('_id admissionNo').lean().catch(() => null)
+          : null;
         const matchesSelf =
           (own?._id && String(own._id) === String(targetStudentId)) ||
-          (own?.admissionNo && own.admissionNo === targetAdm);
+          (own?.admissionNo && (own.admissionNo === targetAdm || own.admissionNo === targetStudentId));
         if (!matchesSelf) {
           return NextResponse.json({ success: false, message: 'Access denied' }, { status: 403 });
         }
@@ -51,10 +57,18 @@ export async function GET(req) {
     }
 
     if (auth.isSelfStudentOnly) {
-      if (!auth.user.referenceId) {
-        return NextResponse.json({ success: true, data: { summary: {}, rows: [], bankAccounts: [] } });
+      const ownOr = [];
+      if (auth.user.referenceId) ownOr.push({ _id: auth.user.referenceId });
+      if (auth.user._id) ownOr.push({ user: auth.user._id });
+      if (auth.user.admissionNo) ownOr.push({ admissionNo: auth.user.admissionNo });
+      const own = ownOr.length > 0
+        ? await Student.findOne({ $or: ownOr }).select('_id admissionNo').lean().catch(() => null)
+        : null;
+      const ownIdentifier = own?._id || own?.admissionNo || auth.user.referenceId || auth.user.admissionNo;
+      if (!ownIdentifier) {
+        return NextResponse.json({ success: true, data: { summary: {}, invoices: [], receipts: [], ledger: [], bankAccounts: [] } });
       }
-      const ownLedger = await getStudentFinancialSummaryAndLedger(auth.user.referenceId);
+      const ownLedger = await getStudentFinancialSummaryAndLedger(ownIdentifier);
       return NextResponse.json({ success: true, data: ownLedger });
     }
 

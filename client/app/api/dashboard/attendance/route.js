@@ -1,21 +1,23 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Attendance } from '@/lib/models';
+import { getKarachiDayRange, normalizeAttendanceStatus } from '@/lib/attendanceUtils';
 
 export async function POST(req) {
   try {
     await connectDB();
     const body = await req.json();
-    const { userType, count, status } = body;
-    const today = new Date();
+    const { userType, count, status, date } = body;
+    const { normalizedDate } = getKarachiDayRange(date || new Date());
     const markCount = Number(count) || 1;
+    const normStatus = normalizeAttendanceStatus(status);
 
     for (let i = 0; i < markCount; i++) {
       await Attendance.create({
-        date: today,
+        date: normalizedDate,
         userType: userType || 'Student',
         name: `${userType || 'Student'} Quick Attendee`,
-        status: status || 'Present'
+        status: normStatus
       });
     }
 

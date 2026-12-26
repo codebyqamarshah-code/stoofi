@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { Student, StudentEnrollment, FeesInvoice } from '@/lib/models';
+import { Student, StudentEnrollment, FeesInvoice, User } from '@/lib/models';
 import { authenticateRequest } from '@/lib/authGuard';
 import { enrichStudentsWithLiveSession } from '@/lib/liveSession.service';
 import {
@@ -545,9 +545,19 @@ export async function DELETE(req, { params }) {
       return NextResponse.json({ success: false, message: 'Student not found' }, { status: 404 });
     }
 
+    // Revoke & remove any linked Student User login account immediately so open sessions are kicked out
+    const userOr = [{ referenceId: deleted._id }];
+    if (deleted.user) userOr.push({ _id: deleted.user });
+    if (deleted.admissionNo) {
+      userOr.push({ admissionNo: deleted.admissionNo });
+      userOr.push({ username: String(deleted.admissionNo).toLowerCase() });
+    }
+    await User.deleteMany({ role: 'Student', $or: userOr }).catch(() => null);
+    await StudentEnrollment.deleteMany({ studentId: deleted._id }).catch(() => null);
+
     return NextResponse.json({
       success: true,
-      message: 'Student deleted successfully',
+      message: 'Student deleted successfully and login access revoked.',
       data: {}
     });
   } catch (error) {

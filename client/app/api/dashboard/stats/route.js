@@ -1,23 +1,30 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { Student, Teacher, Staff, Attendance, StaffAttendance, FeesInvoice, BankPayment, FeePayment, Expense, Notice, Todo } from '@/lib/models';
+import { getKarachiDateString, getKarachiDayRange, getKarachiMonthRange, normalizeAttendanceStatus } from '@/lib/attendanceUtils';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate'
+};
 
 export async function GET(req) {
   try {
     await connectDB();
 
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth(); // 0-11
-    const currentBillingMonth = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+    const todayStr = getKarachiDateString(new Date());
+    const [currentYearStr, currentMonthStr] = todayStr.split('-');
+    const currentYear = parseInt(currentYearStr, 10);
+    const currentMonth = parseInt(currentMonthStr, 10) - 1; // 0-11
+    const currentBillingMonth = `${currentYearStr}-${currentMonthStr}`;
 
-    // 1. Strict Calendar Date Range for TODAY's Attendance (resets automatically every midnight)
-    const startOfDay = new Date(currentYear, currentMonth, now.getDate(), 0, 0, 0, 0);
-    const endOfDay = new Date(currentYear, currentMonth, now.getDate(), 23, 59, 59, 999);
+    // 1. Strict Asia/Karachi Calendar Date Range for TODAY's Attendance (resets automatically every midnight PKT)
+    const { start: startOfDay, end: endOfDay } = getKarachiDayRange(todayStr);
 
-    // 2. Strict Monthly Date Range for FEES Collection (resets on the 1st of every month)
-    const startOfMonth = new Date(currentYear, currentMonth, 1, 0, 0, 0, 0);
-    const endOfMonth = new Date(currentYear, currentMonth + 1, 0, 23, 59, 59, 999);
+    // 2. Strict Monthly Date Range for FEES Collection (resets on the 1st of every month PKT)
+    const { start: startOfMonth, end: endOfMonth } = getKarachiMonthRange(currentYear, currentMonth + 1);
 
     // High-performance parallelized database execution
     const [
@@ -27,9 +34,9 @@ export async function GET(req) {
       totalTeachers,
       totalStaffs,
       parentDocs,
-      todayStudentsPresent,
-      todayStaffPresentAtt,
-      todayStaffPresentStaffAtt,
+      todayStudentAttRows,
+      todayStaffAttRows,
+      todayStaffModelRows,
       allFeeInvoices,
       allBankPayments,
       allFeePayments,
@@ -43,20 +50,17 @@ export async function GET(req) {
       Teacher.countDocuments(),
       Staff.countDocuments(),
       Student.find({}, { fatherCnic: 1, fatherPhone: 1, fatherName: 1, guardianPhone: 1, guardianName: 1 }).lean(),
-      Attendance.countDocuments({
+      Attendance.find({
         userType: 'Student',
-        date: { $gte: startOfDay, $lte: endOfDay },
-        status: 'Present'
-      }),
-      Attendance.countDocuments({
+        date: { $gte: startOfDay, $lte: endOfDay }
+      }).select('recordId name status updatedAt').sort({ updatedAt: -1 }).lean(),
+      Attendance.find({
         userType: { $in: ['Staff', 'Teacher'] },
-        date: { $gte: startOfDay, $lte: endOfDay },
-        status: 'Present'
-      }),
-      StaffAttendance.countDocuments({
-        date: { $gte: startOfDay, $lte: endOfDay },
-        status: 'Present'
-      }),
+        date: { $gte: startOfDay, $lte: endOfDay }
+      }).select('recordId name status updatedAt').sort({ updatedAt: -1 }).lean(),
+      StaffAttendance.find({
+        date: { $gte: startOfDay, $lte: endOfDay }
+      }).select('staffId name status updatedAt').sort({ updatedAt: -1 }).lean(),
       FeesInvoice.find().lean(),
       BankPayment.find().lean(),
       FeePayment.find().lean(),
@@ -73,13 +77,48 @@ export async function GET(req) {
     });
     const totalParents = distinctParentKeys.size > 0 ? distinctParentKeys.size : (totalStudents > 0 ? Math.ceil(totalStudents * 0.7) : 0);
 
-    // ── ATTENDANCE: STRICTLY FOR TODAY ONLY ──
-    // If not marked today yet, it is strictly 0. When marked, it updates. Tomorrow it resets to 0.
-    const studentsPresent = todayStudentsPresent || 0;
-    const staffPresent = Math.max(todayStaffPresentAtt || 0, todayStaffPresentStaffAtt || 0);
+    // ── ATTENDANCE: STRICTLY FOR TODAY (Asia/Karachi), DEDUPLICATED PER PERSON ──
+    const studentStatusByKey = new Map();
+    for (const row of todayStudentAttRows || []) {
+      const key = row.recordId ? `id:${String(row.recordId)}` : (row.name ? `name:${row.name.trim().toLowerCase()}` : `row:${String(row._id)}`);
+      if (!studentStatusByKey.has(key)) {
+        studentStatusByKey.set(key, normalizeAttendanceStatus(row.status));
+      }
+    }
+    let studentsPresent = 0;
+    let studentsAbsent = 0;
+    let studentsLate = 0;
+    let studentsHalfDay = 0;
+    for (const status of studentStatusByKey.values()) {
+      if (status === 'Present') studentsPresent += 1;
+      else if (status === 'Absent') studentsAbsent += 1;
+      else if (status === 'Late') studentsLate += 1;
+      else if (status === 'Half Day') studentsHalfDay += 1;
+    }
+    const studentsMarked = studentStatusByKey.size;
 
-    const studentAttPercent = totalStudents > 0 ? Math.round((studentsPresent / totalStudents) * 100) : 0;
-    const staffAttPercent = (totalStaffs + totalTeachers) > 0 ? Math.round((staffPresent / (totalStaffs + totalTeachers)) * 100) : 0;
+    const staffStatusByKey = new Map();
+    for (const row of todayStaffModelRows || []) {
+      const key = row.staffId ? `id:${String(row.staffId)}` : (row.name ? `name:${row.name.trim().toLowerCase()}` : `row:${String(row._id)}`);
+      if (!staffStatusByKey.has(key)) {
+        staffStatusByKey.set(key, normalizeAttendanceStatus(row.status));
+      }
+    }
+    for (const row of todayStaffAttRows || []) {
+      const key = row.recordId ? `id:${String(row.recordId)}` : (row.name ? `name:${row.name.trim().toLowerCase()}` : `row:${String(row._id)}`);
+      if (!staffStatusByKey.has(key)) {
+        staffStatusByKey.set(key, normalizeAttendanceStatus(row.status));
+      }
+    }
+    let staffPresent = 0;
+    for (const status of staffStatusByKey.values()) {
+      if (status === 'Present') staffPresent += 1;
+    }
+    const staffMarked = staffStatusByKey.size;
+
+    const staffTotal = totalStaffs + totalTeachers;
+    const studentAttPercent = totalStudents > 0 ? Math.min(100, Math.round((studentsPresent / totalStudents) * 100)) : 0;
+    const staffAttPercent = staffTotal > 0 ? Math.min(100, Math.round((staffPresent / staffTotal) * 100)) : 0;
 
     // ── MONTHLY FEES COLLECTION: STRICTLY FOR CURRENT MONTH (Resets on 1st of every month) ──
     let monthCollectedFees = 0;
@@ -256,10 +295,16 @@ export async function GET(req) {
           parents: totalParents,
           staffs: totalStaffs,
           attendance: {
+            date: todayStr,
             studentsPresent,
+            studentsAbsent,
+            studentsLate,
+            studentsHalfDay,
+            studentsMarked,
             studentsTotal: totalStudents,
             staffPresent,
-            staffTotal: totalStaffs + totalTeachers,
+            staffMarked,
+            staffTotal,
             studentAttPercent,
             staffAttPercent
           },
@@ -282,7 +327,7 @@ export async function GET(req) {
         notices,
         todos
       }
-    });
+    }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error('API /dashboard/stats error:', error);
     return NextResponse.json({

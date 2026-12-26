@@ -288,8 +288,12 @@ export default function RegisterPage() {
       else if (value.trim().length < 3) err = "Username must be at least 3 characters.";
       else if (!/^[a-zA-Z0-9_.-]+$/.test(value.trim())) err = "Username can only contain letters, numbers, underscores, dots, or hyphens.";
     } else if (name === 'email') {
-      if (!value.trim()) err = "Email address is required.";
-      else if (!emailRegex.test(value.trim()) || isFakeEmail(value)) err = "Enter a valid real email address (e.g. user@domain.com).";
+      if (role !== 'Student') {
+        if (!value.trim()) err = "Email address is required.";
+        else if (!emailRegex.test(value.trim()) || isFakeEmail(value)) err = "Enter a valid real email address (e.g. user@domain.com).";
+      } else if (value.trim() && (!emailRegex.test(value.trim()) || isFakeEmail(value))) {
+        err = "Enter a valid real email address or leave blank.";
+      }
     } else if (name === 'phone') {
       if (!value.trim()) {
         err = "Phone Number is required.";
@@ -502,10 +506,14 @@ export default function RegisterPage() {
       errors.username = "Username can only contain letters, numbers, underscores, dots, or hyphens.";
     }
 
-    if (!formData.email.trim()) {
-      errors.email = "Email address is required.";
-    } else if (!emailRegex.test(formData.email.trim()) || isFakeEmail(formData.email.trim())) {
-      errors.email = "Enter a valid real email address (e.g. user@domain.com).";
+    if (role !== 'Student') {
+      if (!formData.email.trim()) {
+        errors.email = "Email address is required.";
+      } else if (!emailRegex.test(formData.email.trim()) || isFakeEmail(formData.email.trim())) {
+        errors.email = "Enter a valid real email address (e.g. user@domain.com).";
+      }
+    } else if (formData.email.trim() && (!emailRegex.test(formData.email.trim()) || isFakeEmail(formData.email.trim()))) {
+      errors.email = "Enter a valid real email address or leave blank.";
     }
 
     if (!formData.password) {
@@ -645,6 +653,8 @@ export default function RegisterPage() {
           fullName: userObj.fullName || userObj.name || resolvedFullName,
           username: userObj.username || formData.username.trim(),
           email: userObj.email || formData.email.trim().toLowerCase(),
+          admissionNo: userObj.admissionNo || '',
+          rollNo: userObj.rollNo || '',
           role: userObj.role || role,
           avatar: userObj.avatar || formData.picture || '',
           picture: userObj.avatar || formData.picture || '',
@@ -666,9 +676,12 @@ export default function RegisterPage() {
         }
 
         const isPendingApproval = Boolean(res?.requiresApproval || res?.data?.status === 'Pending' || !res?.token);
+        const generatedInfo = userObj.admissionNo
+          ? ` (Admission No: ${userObj.admissionNo}${userObj.rollNo ? ` · Roll No: ${userObj.rollNo}` : ''})`
+          : '';
         setSuccess(
           isPendingApproval
-            ? (res?.message || 'Registration submitted! Your account is pending Super Admin approval. You can sign in once the Super Admin grants you login access.')
+            ? (res?.message || `Registration submitted!${generatedInfo} Your account is pending Super Admin approval. Once approved, sign in using your Admission Number or Roll Number.`)
             : true
         );
         if (typeof window !== 'undefined') {
@@ -777,7 +790,13 @@ export default function RegisterPage() {
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => router.push('/login')}
+                    onClick={() =>
+                      router.push(
+                        role === 'Student'
+                          ? '/login?mode=student'
+                          : '/login'
+                      )
+                    }
                     className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
                   >
                     Go to Sign In
@@ -896,7 +915,9 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className={labelClass}>Email Address <span className="text-rose-500">*</span></label>
+              <label className={labelClass}>
+                Email Address {role === 'Student' ? <span className="text-[10px] text-zinc-400 font-normal normal-case">(Optional — Students login with Admission/Roll No)</span> : <span className="text-rose-500">*</span>}
+              </label>
               <div className="relative">
                 <input
                   type="email"
@@ -904,7 +925,7 @@ export default function RegisterPage() {
                   value={formData.email}
                   onChange={handleChange}
                   onBlur={(e) => handleBlur(e.target.name, e.target.value)}
-                  placeholder="e.g. admin@school.com"
+                  placeholder={role === 'Student' ? "Optional (Admission/Roll No used for login)" : "e.g. admin@school.com"}
                   className={`${inputClass} pr-10 ${
                     getFieldError('email')
                       ? 'border-rose-500 dark:border-rose-500 focus:border-rose-500 focus:ring-rose-200' 
@@ -912,7 +933,7 @@ export default function RegisterPage() {
                       ? 'border-emerald-500 dark:border-emerald-500 focus:border-emerald-500 focus:ring-emerald-200' 
                       : ''
                   }`}
-                  required
+                  required={role !== 'Student'}
                 />
                 <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center pointer-events-none">
                   {checkingFields.email && (

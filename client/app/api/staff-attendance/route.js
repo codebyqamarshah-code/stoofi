@@ -1,15 +1,18 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { StaffAttendance, Staff, Teacher } from '@/lib/models';
+import { getKarachiDayRange, normalizeAttendanceStatus } from '@/lib/attendanceUtils';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate'
+};
 
 function parseDateRange(dateStr) {
-  let d = dateStr ? new Date(dateStr) : new Date();
-  if (isNaN(d.getTime())) d = new Date();
-  const start = new Date(d);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(d);
-  end.setHours(23, 59, 59, 999);
-  return { start, end, dateObj: d };
+  const { start, end, normalizedDate } = getKarachiDayRange(dateStr || new Date());
+  return { start, end, dateObj: normalizedDate };
 }
 
 export async function GET(req) {
@@ -94,10 +97,10 @@ export async function GET(req) {
       data: result,
       totalStaff: result.length,
       hasSavedAttendance: attendanceRecords.length > 0
-    });
+    }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error('API /staff-attendance GET error:', error);
-    return NextResponse.json({ success: false, message: error.message || 'Failed to fetch staff attendance' }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message || 'Failed to fetch staff attendance' }, { status: 500, headers: NO_STORE_HEADERS });
   }
 }
 
@@ -115,7 +118,7 @@ export async function POST(req) {
 
     const ops = attendanceData.map(item => {
       const staffId = String(item.staffId || item.id || item._id);
-      const status = item.status || 'Present';
+      const status = normalizeAttendanceStatus(item.status);
       const note = item.note || item.remarks || '';
       const name = item.name || '';
       const department = item.department || '';
@@ -150,8 +153,9 @@ export async function POST(req) {
 
     return NextResponse.json({
       success: true,
+      savedCount: ops.length,
       message: 'Staff attendance recorded successfully!'
-    });
+    }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error('API /staff-attendance POST error:', error);
     return NextResponse.json({ success: false, message: error.message || 'Failed to save staff attendance' }, { status: 500 });
