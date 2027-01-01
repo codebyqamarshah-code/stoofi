@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
-import { Book } from '@/lib/models';
+import { Book, BookCategory } from '@/lib/models';
+import { normalizeBookPayload } from '@/lib/libraryBookHelper';
 
 export async function GET(req) {
   try {
@@ -35,20 +37,23 @@ export async function POST(req) {
   try {
     await connectDB();
     const body = await req.json();
-    if (!body.title || !String(body.title).trim()) {
+    const normalized = normalizeBookPayload(body, { partial: false });
+
+    if (!normalized.title) {
       return NextResponse.json({ success: false, message: 'Book title is required' }, { status: 400 });
     }
 
-    const created = await Book.create({
-      ...body,
-      title: String(body.title).trim(),
-      quantity: Number(body.quantity) || 1,
-      price: Number(body.price) || 0
-    });
+    if (normalized.categoryId && !normalized.category && mongoose.Types.ObjectId.isValid(normalized.categoryId)) {
+      const catDoc = await BookCategory.findById(normalized.categoryId).select('name').lean().catch(() => null);
+      if (catDoc?.name) normalized.category = catDoc.name;
+    }
+
+    const created = await Book.create(normalized);
 
     return NextResponse.json({ success: true, data: created, message: 'Book created successfully' }, { status: 201 });
   } catch (error) {
     console.error('API /book POST error:', error);
-    return NextResponse.json({ success: false, message: error.message || 'Failed to create book' }, { status: 500 });
+    const status = error?.name === 'ValidationError' || error?.name === 'CastError' ? 400 : 500;
+    return NextResponse.json({ success: false, message: error.message || 'Failed to create book' }, { status });
   }
 }

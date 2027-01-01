@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { extractSelectFieldValue } from '@/lib/libraryBookHelper';
 import api from '@/services/api';
 
 export default function AddBookPage() {
@@ -32,12 +33,27 @@ export default function AddBookPage() {
   useEffect(() => {
     const fetchDropdowns = async () => {
       try {
-        const [cRes, sRes] = await Promise.all([
-          api.get('/book-category'),
-          api.get('/subject')
+        const [cRes, sRes, libSubRes] = await Promise.all([
+          api.get('/book-category').catch(() => null),
+          api.get('/subject').catch(() => null),
+          api.get('/library-subject').catch(() => null)
         ]);
-        if (cRes.success) setCategories(cRes.data);
-        if (sRes.success) setSubjects(sRes.data);
+        if (cRes?.success && Array.isArray(cRes.data)) setCategories(cRes.data);
+
+        const merged = [];
+        const seen = new Set();
+        const addItem = (item) => {
+          const name = String(item?.name || '').trim();
+          if (!name) return;
+          const key = name.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            merged.push({ _id: item._id || name, name });
+          }
+        };
+        if (sRes?.success && Array.isArray(sRes.data)) sRes.data.forEach(addItem);
+        if (libSubRes?.success && Array.isArray(libSubRes.data)) libSubRes.data.forEach(addItem);
+        setSubjects(merged);
       } catch (err) {
         console.error(err);
       }
@@ -51,24 +67,39 @@ export default function AddBookPage() {
   };
 
   const handleSelectChange = (name, value) => {
-    setFormData(prev => ({ ...prev, [name]: value }));
+    const cleanValue = extractSelectFieldValue(value);
+    setFormData(prev => ({ ...prev, [name]: cleanValue }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.title || !formData.categoryId || !formData.subject) {
+    const cleanTitle = String(formData.title || '').trim();
+    const cleanCategoryId = extractSelectFieldValue(formData.categoryId);
+    const cleanSubject = extractSelectFieldValue(formData.subject);
+
+    if (!cleanTitle || !cleanCategoryId || !cleanSubject) {
       return alert('Please fill Title, Category, and Subject');
     }
 
+    const matchedCategory = categories.find(c => String(c._id) === cleanCategoryId);
+
     try {
       setSubmitting(true);
-      const res = await api.post('/book', formData);
-      if (res.success) {
+      const res = await api.post('/book', {
+        ...formData,
+        title: cleanTitle,
+        categoryId: cleanCategoryId,
+        category: matchedCategory?.name || '',
+        subject: cleanSubject
+      });
+      if (res?.success) {
         alert('Book saved successfully!');
         setFormData({
           title: '', categoryId: '', subject: '', bookNo: '', isbnNo: '',
           publisher: '', author: '', rackNo: '', quantity: '', price: '', description: ''
         });
+      } else {
+        alert(res?.message || 'Failed to save book');
       }
     } catch (err) {
       alert(err.message);

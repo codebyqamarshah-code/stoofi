@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
-import { Book } from '@/lib/models';
+import { Book, BookCategory } from '@/lib/models';
+import { normalizeBookPayload } from '@/lib/libraryBookHelper';
 
 export async function GET(req, { params }) {
   try {
@@ -21,13 +23,25 @@ export async function PUT(req, { params }) {
     await connectDB();
     const { id } = await params;
     const body = await req.json();
-    const updated = await Book.findByIdAndUpdate(id, body, { new: true });
+    const normalized = normalizeBookPayload(body, { partial: true });
+
+    if (normalized.title !== undefined && !normalized.title) {
+      return NextResponse.json({ success: false, message: 'Book title cannot be empty' }, { status: 400 });
+    }
+
+    if (normalized.categoryId && !normalized.category && mongoose.Types.ObjectId.isValid(normalized.categoryId)) {
+      const catDoc = await BookCategory.findById(normalized.categoryId).select('name').lean().catch(() => null);
+      if (catDoc?.name) normalized.category = catDoc.name;
+    }
+
+    const updated = await Book.findByIdAndUpdate(id, normalized, { new: true, runValidators: true });
     if (!updated) {
       return NextResponse.json({ success: false, message: 'Book not found' }, { status: 404 });
     }
     return NextResponse.json({ success: true, data: updated, message: 'Book updated successfully' });
   } catch (error) {
-    return NextResponse.json({ success: false, message: error.message || 'Error updating book' }, { status: 500 });
+    const status = error?.name === 'ValidationError' || error?.name === 'CastError' ? 400 : 500;
+    return NextResponse.json({ success: false, message: error.message || 'Error updating book' }, { status });
   }
 }
 
