@@ -1,7 +1,16 @@
 // lib/searchConfig.js
 // Universal Role-Aware Search Index with dynamic menu indexing & rich bilingual synonyms
 
-import { DEFAULT_MENU_STRUCTURE, TEACHER_MENU_STRUCTURE, STUDENT_MENU_STRUCTURE } from './sidebarConfig.js';
+import {
+  DEFAULT_MENU_STRUCTURE,
+  TEACHER_MENU_STRUCTURE,
+  STUDENT_MENU_STRUCTURE,
+  ACCOUNTANT_MENU_STRUCTURE,
+  CASHIER_MENU_STRUCTURE,
+  FINANCE_MANAGER_MENU_STRUCTURE,
+  MINIMAL_FALLBACK_MENU_STRUCTURE
+} from './sidebarConfig.js';
+import { isRouteAllowed } from './routeProtection.js';
 
 // Rich keyword synonyms and aliases for deep search matching
 const SYNONYMS_MAP = {
@@ -109,6 +118,14 @@ const SYNONYMS_MAP = {
   '/dashboard/online-exam': ['online exam', 'computer based test', 'cbt', 'quiz exam'],
   '/dashboard/online-exam/question-group': ['question group', 'mcq group'],
   '/dashboard/online-exam/question-bank': ['question bank', 'mcqs', 'questions pool', 'test questions'],
+
+  // AI Paper Generator (Super Admin, Admin, Teacher only)
+  '/dashboard/ai-paper-generator': ['ai paper generator', 'paper generator', 'exam paper', 'generate paper', 'question paper', 'parcha'],
+  '/dashboard/ai-paper-generator/generate': ['generate new paper', 'create exam paper', 'ai questions', 'mcq generator', 'chapter wise paper'],
+  '/dashboard/ai-paper-generator/saved': ['saved papers', 'draft papers', 'finalized papers', 'answer key', 'exam pdf'],
+  '/dashboard/ai-paper-generator/history': ['paper history', 'generation logs', 'ai paper logs'],
+  '/dashboard/ai-paper-generator/books': ['digital book management', 'digital textbooks', 'textbook pdf', 'upload textbook', 'chapters'],
+  '/dashboard/ai-paper-generator/settings': ['ai paper settings', 'gemini model settings', 'paper generator configuration'],
 
   // Human Resource
   '/dashboard/hr/designation': ['designation', 'designations', 'job titles', 'post', 'rank'],
@@ -281,12 +298,18 @@ function buildMenuIndex(menuStructure, role = 'Super Admin') {
   return list;
 }
 
-// Pre-build role search indexes
+// Pre-build role search indexes (strictly isolated per role — unauthorized roles never inherit Admin routes)
 export const SEARCH_INDEX = {
   'Super Admin': buildMenuIndex(DEFAULT_MENU_STRUCTURE, 'Super Admin'),
   'Admin': buildMenuIndex(DEFAULT_MENU_STRUCTURE, 'Admin'),
   'Teacher': buildMenuIndex(TEACHER_MENU_STRUCTURE, 'Teacher'),
   'Student': buildMenuIndex(STUDENT_MENU_STRUCTURE, 'Student'),
+  'Parent': buildMenuIndex(STUDENT_MENU_STRUCTURE, 'Parent'),
+  'Accountant': buildMenuIndex(ACCOUNTANT_MENU_STRUCTURE, 'Accountant'),
+  'Cashier': buildMenuIndex(CASHIER_MENU_STRUCTURE, 'Cashier'),
+  'Finance Manager': buildMenuIndex(FINANCE_MANAGER_MENU_STRUCTURE, 'Finance Manager'),
+  'Librarian': buildMenuIndex(MINIMAL_FALLBACK_MENU_STRUCTURE, 'Librarian'),
+  'Staff': buildMenuIndex(MINIMAL_FALLBACK_MENU_STRUCTURE, 'Staff'),
 };
 
 /**
@@ -301,7 +324,8 @@ export function searchRoutes(query, role = 'Super Admin', limit = 8) {
   const q = query.trim().toLowerCase();
   const qWords = q.split(/\s+/).filter(Boolean);
 
-  const index = SEARCH_INDEX[role] || SEARCH_INDEX['Admin'] || SEARCH_INDEX['Super Admin'] || SEARCH_INDEX['Student'] || [];
+  const rawIndex = SEARCH_INDEX[role] || buildMenuIndex(MINIMAL_FALLBACK_MENU_STRUCTURE, role);
+  const index = rawIndex.filter((entry) => isRouteAllowed(role, entry.route));
   const results = [];
 
   for (const entry of index) {

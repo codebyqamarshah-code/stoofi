@@ -62,6 +62,7 @@ function getEffectiveFeesPerms(role, feesMatrix = null) {
 
 // Routes that are strictly forbidden for Teacher
 const TEACHER_BLOCKED = [
+  '/dashboard/ai-paper-generator/settings',
   '/dashboard/settings',
   '/dashboard/setup',
   '/dashboard/users',
@@ -88,6 +89,7 @@ const STUDENT_ALLOWED = [
 ];
 
 const TEACHER_ALLOWED = [
+  '/dashboard/ai-paper-generator',
   '/dashboard/profile',
   '/dashboard/teacher',
   '/dashboard/homework',
@@ -127,6 +129,7 @@ const ACCOUNTANT_ALLOWED_PREFIXES = [
 ];
 
 const ACCOUNTANT_BLOCKED = [
+  '/dashboard/ai-paper-generator',
   '/dashboard/admin',
   '/dashboard/teacher',
   '/dashboard/student',
@@ -154,6 +157,7 @@ const FINANCE_MANAGER_ALLOWED_PREFIXES = [
 ];
 
 const FINANCE_MANAGER_BLOCKED = [
+  '/dashboard/ai-paper-generator',
   '/dashboard/admin',
   '/dashboard/teacher',
   '/dashboard/student',
@@ -191,6 +195,15 @@ const CASHIER_EXACT_ROUTES = [
 export function isRouteAllowed(role, pathname, feesMatrix = null) {
   if (!role || !pathname) return false;
   const cleanPath = String(pathname).split('?')[0];
+
+  // Strict AI Paper Generator role gate: ONLY Super Admin, Admin, and Teacher (Settings: Admin/Super Admin only)
+  if (cleanPath === '/dashboard/ai-paper-generator' || cleanPath.startsWith('/dashboard/ai-paper-generator/')) {
+    if (role === 'Super Admin' || role === 'Admin') return true;
+    if (role === 'Teacher') {
+      return !cleanPath.startsWith('/dashboard/ai-paper-generator/settings');
+    }
+    return false;
+  }
 
   // Super Admin: full unrestricted access
   if (role === 'Super Admin') return true;

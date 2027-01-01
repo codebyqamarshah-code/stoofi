@@ -424,6 +424,22 @@ export const DEFAULT_MENU_STRUCTURE = [
           { id: 'sub-on-bank', name: 'Question Bank', href: '/dashboard/online-exam/question-bank', iconName: 'FileText', visible: true },
           { id: 'sub-on-exam', name: 'Online Exam', href: '/dashboard/online-exam', iconName: 'Monitor', visible: true },
         ]
+      },
+      {
+        id: 'item-ai-paper-gen',
+        name: 'AI Paper Generator',
+        iconName: 'Sparkles',
+        badge: 'AI',
+        hasSubmenu: true,
+        visible: true,
+        subItems: [
+          { id: 'sub-aipg-overview', name: 'Dashboard / Overview', href: '/dashboard/ai-paper-generator', iconName: 'LayoutDashboard', visible: true },
+          { id: 'sub-aipg-generate', name: 'Generate New Paper', href: '/dashboard/ai-paper-generator/generate', iconName: 'Sparkles', visible: true },
+          { id: 'sub-aipg-saved', name: 'Saved Papers', href: '/dashboard/ai-paper-generator/saved', iconName: 'FileText', visible: true },
+          { id: 'sub-aipg-history', name: 'Paper History', href: '/dashboard/ai-paper-generator/history', iconName: 'CalendarClock', visible: true },
+          { id: 'sub-aipg-books', name: 'Digital Book Management', href: '/dashboard/ai-paper-generator/books', iconName: 'BookCopy', visible: true },
+          { id: 'sub-aipg-settings', name: 'Settings', href: '/dashboard/ai-paper-generator/settings', iconName: 'Settings', visible: true },
+        ]
       }
     ]
   },
@@ -1096,6 +1112,21 @@ export const TEACHER_MENU_STRUCTURE = [
           { id: 'sub-ex-type', name: 'Exam Type', href: '/dashboard/examination/exam-type', iconName: 'Tag', visible: true },
           { id: 'sub-ex-sms', name: 'Send Marks By Sms', href: '/dashboard/examination/send-marks-by-sms', iconName: 'MessagesSquare', visible: true },
           { id: 'sub-ex-setup', name: 'Exam Setup', href: '/dashboard/examination/exam-setup', iconName: 'Settings', visible: true },
+        ],
+      },
+      {
+        id: 'item-ai-paper-gen',
+        name: 'AI Paper Generator',
+        iconName: 'Sparkles',
+        badge: 'AI',
+        hasSubmenu: true,
+        visible: true,
+        subItems: [
+          { id: 'sub-aipg-overview', name: 'Dashboard / Overview', href: '/dashboard/ai-paper-generator', iconName: 'LayoutDashboard', visible: true },
+          { id: 'sub-aipg-generate', name: 'Generate New Paper', href: '/dashboard/ai-paper-generator/generate', iconName: 'Sparkles', visible: true },
+          { id: 'sub-aipg-saved', name: 'Saved Papers', href: '/dashboard/ai-paper-generator/saved', iconName: 'FileText', visible: true },
+          { id: 'sub-aipg-history', name: 'Paper History', href: '/dashboard/ai-paper-generator/history', iconName: 'CalendarClock', visible: true },
+          { id: 'sub-aipg-books', name: 'Digital Book Management', href: '/dashboard/ai-paper-generator/books', iconName: 'BookCopy', visible: true },
         ],
       },
     ],

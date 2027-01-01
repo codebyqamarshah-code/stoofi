@@ -2177,6 +2177,7 @@ const bookSchema = new mongoose.Schema({
   categoryId: { type: String, default: '' },
   category: { type: String, default: '' },
   subject: { type: String, default: '' },
+  className: { type: String, default: '' },
   bookNo: { type: String, default: '' },
   isbnNo: { type: String, default: '' },
   publisher: { type: String, default: '' },
@@ -2184,7 +2185,9 @@ const bookSchema = new mongoose.Schema({
   rackNo: { type: String, default: '' },
   quantity: { type: Number, default: 1 },
   price: { type: Number, default: 0 },
-  description: { type: String, default: '' }
+  description: { type: String, default: '' },
+  hasDigitalTextbook: { type: Boolean, default: false },
+  digitalTextbookId: { type: mongoose.Schema.Types.ObjectId, ref: 'DigitalTextbook', default: null }
 }, { timestamps: true });
 export const Book = mongoose.models.Book || mongoose.model('Book', bookSchema);
 
@@ -2911,3 +2914,263 @@ const feeCarryForwardBatchSchema = new mongoose.Schema({
   notes: { type: String, default: '' }
 }, { timestamps: true });
 export const FeeCarryForwardBatch = mongoose.models.FeeCarryForwardBatch || mongoose.model('FeeCarryForwardBatch', feeCarryForwardBatchSchema);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AI PAPER GENERATOR & DIGITAL TEXTBOOK MODULE SCHEMAS
+// ─────────────────────────────────────────────────────────────────────────────
+
+const digitalTextbookSchema = new mongoose.Schema({
+  bookId: { type: mongoose.Schema.Types.ObjectId, ref: 'Book', required: true, index: true },
+  title: { type: String, required: true, trim: true },
+  subject: { type: String, required: true, trim: true, index: true },
+  className: { type: String, default: '', trim: true, index: true },
+  category: { type: String, default: '' },
+  author: { type: String, default: '' },
+  publisher: { type: String, default: '' },
+  bookNo: { type: String, default: '' },
+  isbnNo: { type: String, default: '' },
+  academicSession: { type: String, default: '' },
+  edition: { type: String, default: '' },
+  language: { type: String, enum: ['English', 'Urdu', 'Bilingual'], default: 'English' },
+  fileName: { type: String, required: true },
+  fileSizeBytes: { type: Number, required: true, min: 1 },
+  mimeType: { type: String, default: 'application/pdf' },
+  fileSha256: { type: String, required: true, index: true },
+  storageProvider: { type: String, enum: ['cloudflare-r2', 'mongodb-gridfs'], required: true },
+  storageKey: { type: String, required: true },
+  storageBucket: { type: String, default: '' },
+  gridFsFileId: { type: String, default: '' },
+  processingStatus: {
+    type: String,
+    enum: ['Uploaded', 'Processing', 'Completed', 'Failed'],
+    default: 'Uploaded',
+    index: true
+  },
+  processingError: { type: String, default: '' },
+  ocrRequired: { type: Boolean, default: false },
+  ocrStatus: {
+    type: String,
+    enum: ['NotNeeded', 'Pending', 'Processing', 'Completed', 'Failed'],
+    default: 'NotNeeded'
+  },
+  extractionMethod: {
+    type: String,
+    enum: ['pdf-text-layer', 'gemini-ocr', 'manual'],
+    default: 'pdf-text-layer'
+  },
+  totalPages: { type: Number, default: 0 },
+  totalCharacters: { type: Number, default: 0 },
+  chaptersCount: { type: Number, default: 0 },
+  processedAt: { type: Date, default: null },
+  uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  uploadedByName: { type: String, default: '' },
+  uploadedByRole: { type: String, default: '' }
+}, { timestamps: true });
+
+digitalTextbookSchema.index({ subject: 1, className: 1, processingStatus: 1 });
+export const DigitalTextbook = mongoose.models.DigitalTextbook || mongoose.model('DigitalTextbook', digitalTextbookSchema);
+
+const textbookChunkSubSchema = new mongoose.Schema({
+  chunkIndex: { type: Number, required: true },
+  startPage: { type: Number, required: true, min: 1 },
+  endPage: { type: Number, required: true, min: 1 },
+  text: { type: String, required: true },
+  charCount: { type: Number, default: 0 }
+}, { _id: false });
+
+const textbookChapterSchema = new mongoose.Schema({
+  textbookId: { type: mongoose.Schema.Types.ObjectId, ref: 'DigitalTextbook', required: true, index: true },
+  bookId: { type: mongoose.Schema.Types.ObjectId, ref: 'Book', default: null },
+  chapterNumber: { type: Number, required: true, min: 1 },
+  chapterLabel: { type: String, default: '' },
+  title: { type: String, required: true, trim: true },
+  startPage: { type: Number, required: true, min: 1 },
+  endPage: { type: Number, required: true, min: 1 },
+  summary: { type: String, default: '' },
+  keyTopics: [{ type: String }],
+  characterCount: { type: Number, default: 0 },
+  wordCount: { type: Number, default: 0 },
+  isManuallyEdited: { type: Boolean, default: false },
+  chunks: [textbookChunkSubSchema],
+  fullText: { type: String, default: '' }
+}, { timestamps: true });
+
+textbookChapterSchema.index({ textbookId: 1, chapterNumber: 1 });
+textbookChapterSchema.index({ title: 'text', fullText: 'text', keyTopics: 'text' });
+export const TextbookChapter = mongoose.models.TextbookChapter || mongoose.model('TextbookChapter', textbookChapterSchema);
+
+const aiPaperOptionSubSchema = new mongoose.Schema({
+  label: { type: String, required: true },
+  text: { type: String, required: true }
+}, { _id: false });
+
+const aiPaperQuestionSubSchema = new mongoose.Schema({
+  questionId: { type: String, required: true },
+  questionNumber: { type: Number, required: true },
+  questionType: { type: String, required: true },
+  prompt: { type: String, required: true },
+  marks: { type: Number, required: true, min: 0.5 },
+  difficulty: { type: String, default: 'Medium' },
+  options: [aiPaperOptionSubSchema],
+  answerLines: { type: Number, default: 0 },
+  sourceChapterNumber: { type: Number, default: null },
+  sourceChapterTitle: { type: String, default: '' },
+  sourcePage: { type: Number, default: null }
+}, { _id: false });
+
+const aiPaperSectionSubSchema = new mongoose.Schema({
+  sectionId: { type: String, required: true },
+  title: { type: String, required: true },
+  instruction: { type: String, default: '' },
+  questionType: { type: String, required: true },
+  marksPerQuestion: { type: Number, default: 1 },
+  totalSectionMarks: { type: Number, default: 0 },
+  order: { type: Number, default: 0 },
+  questions: [aiPaperQuestionSubSchema]
+}, { _id: false });
+
+const aiPaperSchema = new mongoose.Schema({
+  paperTitle: { type: String, required: true, trim: true },
+  academicSession: { type: String, default: '' },
+  className: { type: String, required: true, trim: true, index: true },
+  section: { type: String, default: '' },
+  subject: { type: String, required: true, trim: true, index: true },
+  examType: { type: String, default: 'Mid-Term Examination' },
+  examDate: { type: String, default: '' },
+  duration: { type: String, default: '90 Minutes' },
+  totalMarks: { type: Number, required: true, min: 1 },
+  difficulty: { type: String, enum: ['Easy', 'Medium', 'Hard', 'Mixed'], default: 'Medium' },
+  language: { type: String, enum: ['English', 'Urdu'], default: 'English' },
+  customInstructions: { type: String, default: '' },
+  generalInstructions: [{ type: String }],
+  textbookId: { type: mongoose.Schema.Types.ObjectId, ref: 'DigitalTextbook', required: true, index: true },
+  textbookTitle: { type: String, default: '' },
+  selectedChapters: [{
+    chapterId: { type: mongoose.Schema.Types.ObjectId, ref: 'TextbookChapter' },
+    chapterNumber: { type: Number },
+    title: { type: String, default: '' },
+    startPage: { type: Number },
+    endPage: { type: Number }
+  }],
+  distribution: [{
+    questionType: { type: String, required: true },
+    label: { type: String, default: '' },
+    count: { type: Number, required: true, min: 1 },
+    marksPerQuestion: { type: Number, required: true, min: 0.5 },
+    sectionTitle: { type: String, default: '' },
+    customPrompt: { type: String, default: '' }
+  }],
+  sections: [aiPaperSectionSubSchema],
+  status: {
+    type: String,
+    enum: ['Draft', 'Approved', 'Finalized', 'Archived'],
+    default: 'Draft',
+    index: true
+  },
+  approvedAt: { type: Date, default: null },
+  approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  finalizedAt: { type: Date, default: null },
+  aiProvider: { type: String, default: 'gemini' },
+  aiModel: { type: String, default: '' },
+  warnings: [{ type: String }],
+  duplicatedFrom: { type: mongoose.Schema.Types.ObjectId, ref: 'AIPaper', default: null },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  createdByName: { type: String, default: '' },
+  createdByRole: { type: String, default: '' }
+}, { timestamps: true });
+
+aiPaperSchema.index({ createdBy: 1, createdAt: -1 });
+aiPaperSchema.index({ className: 1, subject: 1, status: 1 });
+export const AIPaper = mongoose.models.AIPaper || mongoose.model('AIPaper', aiPaperSchema);
+
+const aiPaperAnswerKeyEntrySubSchema = new mongoose.Schema({
+  questionId: { type: String, required: true },
+  sectionId: { type: String, default: '' },
+  sectionTitle: { type: String, default: '' },
+  questionNumber: { type: Number, required: true },
+  questionType: { type: String, required: true },
+  marks: { type: Number, required: true },
+  correctOption: { type: String, default: '' },
+  answerText: { type: String, default: '' },
+  markingGuidance: { type: String, default: '' },
+  sourceChapterTitle: { type: String, default: '' },
+  sourcePage: { type: Number, default: null }
+}, { _id: false });
+
+const aiPaperAnswerKeySchema = new mongoose.Schema({
+  paperId: { type: mongoose.Schema.Types.ObjectId, ref: 'AIPaper', required: true, unique: true, index: true },
+  paperTitle: { type: String, default: '' },
+  subject: { type: String, default: '' },
+  className: { type: String, default: '' },
+  totalMarks: { type: Number, default: 0 },
+  entries: [aiPaperAnswerKeyEntrySubSchema],
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
+}, { timestamps: true });
+
+export const AIPaperAnswerKey = mongoose.models.AIPaperAnswerKey || mongoose.model('AIPaperAnswerKey', aiPaperAnswerKeySchema);
+
+const aiPaperHistorySchema = new mongoose.Schema({
+  paperId: { type: mongoose.Schema.Types.ObjectId, ref: 'AIPaper', default: null, index: true },
+  textbookId: { type: mongoose.Schema.Types.ObjectId, ref: 'DigitalTextbook', default: null },
+  action: {
+    type: String,
+    enum: [
+      'GENERATED',
+      'REGENERATED_PAPER',
+      'REGENERATED_SECTION',
+      'REGENERATED_QUESTION',
+      'EDITED',
+      'APPROVED',
+      'FINALIZED',
+      'DUPLICATED',
+      'EXPORTED_PAPER_PDF',
+      'EXPORTED_ANSWER_KEY_PDF',
+      'GENERATION_FAILED'
+    ],
+    required: true,
+    index: true
+  },
+  paperTitle: { type: String, default: '' },
+  subject: { type: String, default: '' },
+  className: { type: String, default: '' },
+  academicSession: { type: String, default: '' },
+  selectedChapterTitles: [{ type: String }],
+  totalMarks: { type: Number, default: 0 },
+  difficulty: { type: String, default: '' },
+  language: { type: String, default: 'English' },
+  aiProvider: { type: String, default: 'gemini' },
+  aiModel: { type: String, default: '' },
+  questionsGenerated: { type: Number, default: 0 },
+  durationMs: { type: Number, default: 0 },
+  configSnapshot: { type: mongoose.Schema.Types.Mixed, default: {} },
+  notes: { type: String, default: '' },
+  performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  performedByName: { type: String, default: '' },
+  performedByRole: { type: String, default: '' }
+}, { timestamps: true });
+
+aiPaperHistorySchema.index({ performedBy: 1, createdAt: -1 });
+export const AIPaperHistory = mongoose.models.AIPaperHistory || mongoose.model('AIPaperHistory', aiPaperHistorySchema);
+
+const aiPaperGeneratorSettingsSchema = new mongoose.Schema({
+  key: { type: String, default: 'default', unique: true },
+  defaultModel: { type: String, default: 'gemini-3.5-flash-lite' },
+  defaultDuration: { type: String, default: '90 Minutes' },
+  defaultDifficulty: { type: String, enum: ['Easy', 'Medium', 'Hard', 'Mixed'], default: 'Medium' },
+  defaultLanguage: { type: String, enum: ['English', 'Urdu'], default: 'English' },
+  defaultInstructions: [{ type: String }],
+  enforceTeacherSubjectAssignment: { type: Boolean, default: true },
+  allowTeacherTextbookUpload: { type: Boolean, default: true },
+  allowTeacherDeleteOwnPapers: { type: Boolean, default: true },
+  maxPdfSizeMb: { type: Number, default: 25, min: 1, max: 100 },
+  maxChapterCharsForAi: { type: Number, default: 48000, min: 4000, max: 150000 },
+  headerSubtitle: { type: String, default: 'Department of Examinations & Academic Assessment' },
+  showAnswerLinesInPdf: { type: Boolean, default: true },
+  showSourceCitationsInEditor: { type: Boolean, default: true },
+  updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
+}, { timestamps: true });
+
+export const AIPaperGeneratorSettings =
+  mongoose.models.AIPaperGeneratorSettings ||
+  mongoose.model('AIPaperGeneratorSettings', aiPaperGeneratorSettingsSchema);

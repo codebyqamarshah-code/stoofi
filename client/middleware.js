@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
+import { evaluateEdgeAiPaperAccess } from './lib/edgeRbac.js';
 
-export function middleware(request) {
+export async function middleware(request) {
   const pathname = request.nextUrl.pathname;
   const searchParams = request.nextUrl.searchParams;
-  const token = request.cookies.get('token')?.value;
-  const isValidCookieToken =
+  const authHeader = request.headers.get('authorization') || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const cookieToken = request.cookies.get('token')?.value || '';
+  const token = bearerToken || cookieToken;
+
+  const isValidTokenCandidate =
     token &&
     token !== 'none' &&
     token !== 'null' &&
@@ -14,14 +19,30 @@ export function middleware(request) {
   // If user visits /login directly and already has a valid token cookie, redirect to /dashboard
   if (pathname === '/login') {
     const hasRedirectOrExpired = searchParams.has('redirect') || searchParams.has('expired');
-    if (isValidCookieToken && !hasRedirectOrExpired) {
+    if (isValidTokenCandidate && !hasRedirectOrExpired) {
       return NextResponse.redirect(new URL('/dashboard', request.url));
     }
   }
 
-  // Allow all /dashboard and sub-route requests through cleanly.
-  // Full client-side authentication, session validation (localStorage, sessionStorage, cookies),
-  // and role-based permissions are securely enforced by DashboardLayout and useAuth.
+  // Server-side 403 enforcement for AI Paper Generator pages when an unauthorized role token is present
+  const edgeDecision = await evaluateEdgeAiPaperAccess({ pathname, token });
+  if (!edgeDecision.allowed) {
+    return new NextResponse(
+      JSON.stringify({
+        success: false,
+        statusCode: 403,
+        message: edgeDecision.message
+      }),
+      {
+        status: 403,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store'
+        }
+      }
+    );
+  }
+
   return NextResponse.next();
 }
 
